@@ -1036,15 +1036,24 @@
 		   <&gpi_dma0 1 5 QCOM_GPI_I2C>;
 	dma-names = "tx", "rx";
 
-	/*smart PA*/
-	tas2559_codec: tas2559@4c{
-		#sound-dai-cells = <1>;
-		compatible = "ti,tas2559";
+	/* Mi 8 的外放是 TI TAS2557（单颗，I2C 0x4c）。
+	 * 原厂 4.9 驱动不能直接搬到 6.18，这里用主线化的 component 驱动；
+	 * reset 是 tlmm76，IRQ 是 tlmm30。
+	 */
+	tas2557: speaker-amp@4c {
+		compatible = "ti,tas2557";
 		reg = <0x4c>;
-		ti,tas2559-reset-gpio = <&tlmm 12 0>;
-		ti,tas2560-reset-gpio = <&tlmm 76 0>;
-		ti,tas2559-addr = <0x4c>;
-		ti,tas2560-addr = <0x4d>;
+
+		interrupts-extended = <&tlmm 30 IRQ_TYPE_LEVEL_HIGH>;
+		#sound-dai-cells = <0>;
+		sound-name-prefix = "Speaker Amp";
+
+		ti,cdc-reset-gpio = <&tlmm 76 GPIO_ACTIVE_HIGH>;
+		ti,irq-gpio = <&tlmm 30 GPIO_ACTIVE_HIGH>;
+		ti,i2s-bits = <16>;
+		ti,bypass-tmax = <0>;
+
+		status = "okay";
 	};
 };
 
@@ -1408,11 +1417,8 @@
 		"AMIC1", "MIC BIAS1",
 		"AMIC2", "MIC BIAS2",
 		"AMIC3", "MIC BIAS3",
-		/* 外放：官方 dipper 音频 overlay 就是 "hifi amp" 接 LINEOUT1/LINEOUT2，
-		 * 本机没有 ti,tas2559（那是 POCO F1 的），所以走 codec 模拟直出
-		 */
-		"Left Spk", "LINEOUT1",
-		"Left Spk", "LINEOUT2";
+		/* 外放走 TAS2557（Speaker Amp OUT）；耳机/听筒仍走 WCD9340 */
+		"Left Spk", "Speaker Amp OUT";
 
 	mm1-dai-link {
 		link-name = "MultiMedia1";
@@ -1432,6 +1438,21 @@
 		link-name = "MultiMedia3";
 		cpu {
 			sound-dai = <&q6asmdai  MSM_FRONTEND_DAI_MULTIMEDIA3>;
+		};
+	};
+
+	speaker-dai-link {
+		link-name = "Speaker Playback";
+		cpu {
+			sound-dai = <&q6afedai QUATERNARY_MI2S_RX>;
+		};
+
+		platform {
+			sound-dai = <&q6routing>;
+		};
+
+		codec {
+			sound-dai = <&tas2557>;
 		};
 	};
 

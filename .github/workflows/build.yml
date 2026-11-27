@@ -53,6 +53,14 @@ jobs:
             printf '\nconfig DRM_PANEL_SAMSUNG_EA8074\n\ttristate "Samsung EA8074 MIPI-DSI panel"\n\tdepends on DRM\n\thelp\n\t  Samsung EA8074 AMOLED panel, used on Xiaomi Mi 8 (dipper).\n' >> kernel/drivers/gpu/drm/panel/Kconfig
           grep -q "DRM_PANEL_SAMSUNG_EA8074" kernel/drivers/gpu/drm/panel/Makefile || \
             echo 'obj-$(CONFIG_DRM_PANEL_SAMSUNG_EA8074) += panel-samsung-ea8074.o' >> kernel/drivers/gpu/drm/panel/Makefile
+          # 外放：TAS2557（主线没有；用 taygoth/dipper-mainline-port 的
+          # component 版驱动，避免把 4.9 的 snd_soc_codec 旧 API 搬过来）
+          cp -v sound/soc/codecs/tas2557-mainline.c kernel/sound/soc/codecs/tas2557.c
+          grep -q "config SND_SOC_TAS2557" kernel/sound/soc/codecs/Kconfig || \
+            printf '\nconfig SND_SOC_TAS2557\n\ttristate "Texas Instruments TAS2557 smart amplifier"\n\tdepends on I2C\n\thelp\n\t  Supports TAS2557 I2C control and the ASI1 playback DAI.\n' >> kernel/sound/soc/codecs/Kconfig
+          grep -q "SND_SOC_TAS2557" kernel/sound/soc/codecs/Makefile || \
+            echo 'obj-$(CONFIG_SND_SOC_TAS2557) += tas2557.o' >> kernel/sound/soc/codecs/Makefile
+
           # 相机：IMX363（6.18 上游没有，用 mainline 版驱动）
           cp -v drivers/media/i2c/imx363.c kernel/drivers/media/i2c/
           grep -q "config VIDEO_IMX363" kernel/drivers/media/i2c/Kconfig || \
@@ -160,6 +168,7 @@ jobs:
             --enable QCOM_RPMH \
             --enable ARM_QCOM_CPUFREQ_HW \
             --enable VIDEO_IMX363 \
+            --enable SND_SOC_TAS2557 \
             --enable DRM_PANEL_SAMSUNG_EA8074 \
             --enable REGULATOR_QCOM_LABIBB \
             --enable DMABUF_HEAPS_CMA \
@@ -213,7 +222,7 @@ jobs:
             --set-str LOCALVERSION "-MI8-ACK618"
           make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- olddefconfig
           echo "=== 关键配置确认 ==="
-          grep -E "^(CONFIG_(CHARGER_QCOM_SMB2|BATTERY_PMI8998_FG|POWER_SUPPLY|MFD_SPMI_PMIC|IIO|TOUCHSCREEN_STMFTS|EROFS_FS|ANDROID_BINDERFS|ANDROID_BINDER_IPC|DM_VERITY|ATH10K|QCOM_Q6V5_MSS|QCOM_SMBB|LOCALVERSION|DRM_PANEL_SAMSUNG_EA8074|REGULATOR_QCOM_LABIBB|VIDEO_IMX363|DMABUF_HEAPS|DMABUF_HEAPS_CMA|ION_COMPAT|INPUT_FINGERPRINT)=|# CONFIG_(DRM_PANEL_SAMSUNG_EA8074|REGULATOR_QCOM_LABIBB|VIDEO_IMX363) is not set)" .config
+          grep -E "^(CONFIG_(CHARGER_QCOM_SMB2|BATTERY_PMI8998_FG|POWER_SUPPLY|MFD_SPMI_PMIC|IIO|TOUCHSCREEN_STMFTS|EROFS_FS|ANDROID_BINDERFS|ANDROID_BINDER_IPC|DM_VERITY|ATH10K|QCOM_Q6V5_MSS|QCOM_SMBB|LOCALVERSION|DRM_PANEL_SAMSUNG_EA8074|REGULATOR_QCOM_LABIBB|VIDEO_IMX363|SND_SOC_TAS2557|DMABUF_HEAPS|DMABUF_HEAPS_CMA|ION_COMPAT|INPUT_FINGERPRINT)=|# CONFIG_(DRM_PANEL_SAMSUNG_EA8074|REGULATOR_QCOM_LABIBB|VIDEO_IMX363) is not set)" .config
           echo "=== 音频/蓝牙/WiFi 全链 ==="
           grep -E "^CONFIG_(SOUND|SND|SND_SOC|SND_SOC_SDM845|SND_SOC_QDSP6|SND_SOC_WCD934X|QCOM_APR|SLIMBUS|MFD_WCD934X|SOUNDWIRE|BT|BT_QCA|BT_HCIUART|BT_HCIUART_QCA|ATH10K|ATH10K_PCI|MAC80211|CFG80211)=" .config
           echo "=== 显示/存储/远程处理器 ==="
