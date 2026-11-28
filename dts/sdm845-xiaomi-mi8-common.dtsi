@@ -1726,7 +1726,7 @@
 		compatible = "samsung,s5k3t1";
 		reg = <0x2d>;
 
-		reset-gpios = <&tlmm 104 GPIO_ACTIVE_HIGH>;
+		reset-gpios = <&tlmm 104 GPIO_ACTIVE_LOW>;
 		pinctrl-names = "default";
 		pinctrl-0 = <&cam2_default>;
 
