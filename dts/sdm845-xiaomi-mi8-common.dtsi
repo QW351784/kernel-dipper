@@ -87,6 +87,34 @@
 		stdout-path = "serial0:115200n8";
 	};
 
+	/*
+	 * Mi 8 uses GPIO keys: volume-up on PM8998 GPIO6 (active low) and the
+	 * hall sensor on TLMM GPIO124 (active low, SW_LID).  Vendor DTS:
+	 * gpio_keys/vol_up and gpio_keys/hall_key.
+	 */
+	gpio-keys {
+		compatible = "gpio-keys";
+		pinctrl-names = "default";
+		pinctrl-0 = <&vol_up_pin_a &hall_pin_a>;
+
+		vol-up {
+			label = "volume_up";
+			gpios = <&pm8998_gpios 6 GPIO_ACTIVE_LOW>;
+			linux,code = <KEY_VOLUMEUP>;
+			wakeup-source;
+			debounce-interval = <15>;
+		};
+
+		hall {
+			label = "hall";
+			gpios = <&tlmm 124 GPIO_ACTIVE_LOW>;
+			linux,input-type = <EV_SW>;
+			linux,code = <SW_LID>;
+			wakeup-source;
+			debounce-interval = <15>;
+		};
+	};
+
 	/* Reserved memory changes from downstream */
 	reserved-memory {
 		/*
@@ -1143,6 +1171,25 @@
 };
 
 // REVIEW(Krey): Taken from beryllium, unsure if it's correct
+&pmi8998_flash {
+	status = "okay";
+
+	/*
+	 * Vendor maps the rear main flashlight to PMI8998 flash channel 3
+	 * (qcom,id = 3): 750 mA flash, 500 mA torch, 1280 ms timeout.
+	 * The first two channels are the IR/face illuminator paths; channel 3
+	 * is the visible rear LED used by torch/camera.
+	 */
+	led-0 {
+		function = LED_FUNCTION_FLASH;
+		color = <LED_COLOR_ID_WHITE>;
+		led-sources = <3>;
+		led-max-microamp = <500000>;
+		flash-max-microamp = <750000>;
+		flash-max-timeout-us = <1280000>;
+	};
+};
+
 &pmi8998_wled {
 	status = "okay";
 	qcom,current-boost-limit = <970>;
@@ -1232,6 +1279,73 @@
 
 &tlmm {
 	gpio-reserved-ranges = <0 4>, <81 4>;
+
+	hall_pin_a: hall-active-state {
+		pins = "gpio124";
+		function = "gpio";
+		input-enable;
+		bias-pull-up;
+	};
+
+	/*
+	 * BCM47755 GPS sideband pins.  The SPI data/clock pins (89-92) come
+	 * from qup_spi4_default; these extra GPIOs are host-req, mcu-resp,
+	 * mcu-req and nstandby.  GPS power is PM8998 GPIO19 and is driven by
+	 * the driver through the gpio API.
+	 */
+	gps_active: gps-active-state {
+		host-req {
+			pins = "gpio129";
+			function = "gpio";
+			input-enable;
+			bias-disable;
+		};
+		mcu-resp {
+			pins = "gpio132";
+			function = "gpio";
+			input-enable;
+			bias-disable;
+		};
+		mcu-req {
+			pins = "gpio143";
+			function = "gpio";
+			output-low;
+			bias-disable;
+		};
+			nstandby {
+			pins = "gpio133";
+			function = "gpio";
+			output-low;
+			bias-disable;
+		};
+	};
+
+	gps_suspend: gps-suspend-state {
+		host-req {
+			pins = "gpio129";
+			function = "gpio";
+			input-enable;
+			bias-disable;
+		};
+		mcu-resp {
+			pins = "gpio132";
+			function = "gpio";
+			input-enable;
+			bias-disable;
+		};
+		mcu-req {
+			pins = "gpio143";
+			function = "gpio";
+			output-low;
+			bias-disable;
+		};
+		nstandby {
+			pins = "gpio133";
+			function = "gpio";
+			output-low;
+			bias-disable;
+		};
+	};
 
 	/* Touch panel reset (GPIO32) must stay de-asserted-high; stmfts does not model it */
 	ts-reset-hog {
@@ -1638,6 +1752,20 @@
 	status = "okay";
 };
 
+/*
+ * SSC sensor core.  The vendor tree exposes light/proximity through SLPI
+ * (qcom,msm-ssc-sensors + slpi_us) instead of a separate I2C ALS/prox chip.
+ * The mainline helper only creates the /dev/sensors + /dev/ssc timestamp
+ * nodes; sensor traffic itself is QMI, and SLPI is loaded by &slpi_pas above.
+ */
+/ {
+	qcom,msm-ssc-sensors {
+		compatible = "qcom,msm-ssc-sensors";
+		qcom,firmware-name = "slpi_us";
+		status = "okay";
+	};
+};
+
 &cci {
 	status = "okay";
 };
@@ -1785,6 +1913,37 @@
 				remote-endpoint = <&csiphy0_ep>;
 			};
 		};
+	};
+};
+
+/*
+ * BCM47755 GNSS on QUPV3 SE4 SPI (0x890000).  Vendor node is
+ * spi@890000/4775_gps@89 with ssp,bcm4775; sideband GPIOs come from the
+ * vendor FDT: host-req 129, mcu-resp 132, mcu-req 143, nstandby 133,
+ * power-enable PM8998 GPIO19.
+ */
+&spi4 {
+	status = "okay";
+
+	gps@0 {
+		compatible = "ssp,bcm4775";
+		reg = <0>;
+		spi-max-frequency = <12000000>;
+		spi-cpha;
+		spi-cpol;
+
+		interrupt-parent = <&tlmm>;
+		interrupts = <129 IRQ_TYPE_EDGE_RISING>;
+
+		ssp-host-req = <&tlmm 129 GPIO_ACTIVE_HIGH>;
+		ssp-mcu-resp = <&tlmm 132 GPIO_ACTIVE_HIGH>;
+		ssp-mcu-req = <&tlmm 143 GPIO_ACTIVE_HIGH>;
+		gps,nstandby = <&tlmm 133 GPIO_ACTIVE_HIGH>;
+		gps,power_enable = <&pm8998_gpios 19 GPIO_ACTIVE_HIGH>;
+
+		pinctrl-names = "gps_active", "gps_suspend";
+		pinctrl-0 = <&gps_active>;
+		pinctrl-1 = <&gps_suspend>;
 	};
 };
 

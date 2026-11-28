@@ -96,6 +96,13 @@ jobs:
             printf '\nconfig ION_COMPAT\n\ttristate "ION compatibility shim over DMA-BUF"\n\tdepends on DMA_SHARED_BUFFER\n\thelp\n\t  Recreates legacy /dev/ion on top of DMA-BUF.\n' >> kernel/drivers/misc/Kconfig
           grep -q "CONFIG_ION_COMPAT" kernel/drivers/misc/Makefile || \
             printf '\nobj-$(CONFIG_ION_COMPAT) += ion_compat.o\n' >> kernel/drivers/misc/Makefile
+          # GPS：Broadcom BCM47755 SPI/SSI + BBD 协议；SSC：/dev/sensors 时间戳节点
+          cp -v drivers/misc/bcm_gps_spi.c drivers/misc/bbd.c drivers/misc/bbd.h \
+                drivers/misc/sensors_ssc.c kernel/drivers/misc/
+          grep -q "config BCM_GPS_SPI_DRIVER" kernel/drivers/misc/Kconfig || \
+            printf '\nconfig BCM_GPS_SPI_DRIVER\n\ttristate "Broadcom BCM47755 GPS over SPI"\n\tdepends on SPI\n\thelp\n\t  Broadcom BCM47755 GNSS on Xiaomi Mi 8.\n\nconfig SENSORS_SSC\n\ttristate "Qualcomm SSC sensor timer interface"\n\tdepends on ARCH_QCOM\n\thelp\n\t  Creates /dev/sensors and /dev/ssc for the SLPI sensor HAL.\n' >> kernel/drivers/misc/Kconfig
+          grep -q "CONFIG_BCM_GPS_SPI_DRIVER" kernel/drivers/misc/Makefile || \
+            printf '\nobj-$(CONFIG_BCM_GPS_SPI_DRIVER) += bcm_gps_spi.o bbd.o\nobj-$(CONFIG_SENSORS_SSC) += sensors_ssc.o\n' >> kernel/drivers/misc/Makefile
           # 电量计：PMI8998 FG（6.18 主线不认 qcom,pmi8998-fg，用 sdm845 社区补丁的驱动）
           cp -v drivers/power/supply/pmi8998_fg.c kernel/drivers/power/supply/
           grep -q "config BATTERY_PMI8998_FG" kernel/drivers/power/supply/Kconfig || \
@@ -232,6 +239,13 @@ jobs:
             --enable INPUT_FINGERPRINT \
             --enable FINGERPRINT_GOODIX_TA \
             --enable ION_COMPAT \
+            --enable BACKLIGHT_CLASS_DEVICE \
+            --enable BACKLIGHT_QCOM_WLED \
+            --enable LEDS_CLASS_FLASH \
+            --enable LEDS_QCOM_FLASH \
+            --enable V4L2_FLASH_LED_CLASS \
+            --enable BCM_GPS_SPI_DRIVER \
+            --enable SENSORS_SSC \
             --set-str LOCALVERSION "-MI8-ACK618"
           make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- olddefconfig
           echo "=== 关键配置确认 ==="
@@ -272,6 +286,12 @@ jobs:
           echo -n "disp_vddio_vreg 节点数: "; grep -c "disp_vddio_vreg" /tmp/mi8.dts
           echo -n "mss 固件名: "; grep -A2 "mss-pil" /tmp/mi8.dts | grep -m1 firmware-name || echo "未找到"
           echo -n "ipa 节点: "; grep -c "gsi-loader" /tmp/mi8.dts
+          echo "=== 本轮外设节点 ==="
+          for x in 'pmi8998-wled' 'qcom,spmi-flash-led' 'gpio-keys' 'ssp,bcm4775' 'qcom,msm-ssc-sensors'; do
+            printf '%-28s ' "$x"; grep -c "$x" /tmp/mi8.dts
+          done
+          echo "=== 本轮驱动编译符号 ==="
+          strings arch/arm64/boot/Image 2>/dev/null | grep -m1 -E 'pmi8998-wled|qcom-spmi-flash|ssp,bcm4775|qcom-msm-ssc' || true
 
       - name: Collect artifacts
         run: |
