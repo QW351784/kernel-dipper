@@ -1157,6 +1157,23 @@
 		bias-pull-up;
 		qcom,drive-strength = <PMIC_GPIO_STRENGTH_NO>;
 	};
+
+	gps_power: gps-power-state {
+		pins = "gpio19";
+		function = "normal";
+		output-high;
+		input-disable;
+		bias-disable;
+		qcom,drive-strength = <PMIC_GPIO_STRENGTH_HIGH>;
+	};
+
+	gps_clk: gps-clk-state {
+		pins = "gpio16";
+		function = "func1";
+		output-low;
+		input-disable;
+		bias-disable;
+	};
 };
 
 // REVIEW(Krey): Taken from beryllium, unsure if it's correct
@@ -1942,8 +1959,8 @@
 		gps,power_enable = <&pm8998_gpios 19 GPIO_ACTIVE_HIGH>;
 
 		pinctrl-names = "gps_active", "gps_suspend";
-		pinctrl-0 = <&gps_active>;
-		pinctrl-1 = <&gps_suspend>;
+		pinctrl-0 = <&gps_active &gps_power &gps_clk>;
+		pinctrl-1 = <&gps_suspend &gps_power &gps_clk>;
 	};
 };
 

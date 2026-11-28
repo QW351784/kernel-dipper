@@ -34,6 +34,7 @@
 #include <linux/suspend.h>
 #include <linux/notifier.h>
 #include <linux/of.h>
+#include <linux/timekeeping.h>
 #include "bbd.h"
 
 #ifdef CONFIG_SENSORS_SSP
@@ -270,7 +271,7 @@ EXPORT_SYMBOL(bbd_mcu_reset);
  *
  *
  */
-ssize_t bbd_control(const char *buf, ssize_t len)
+static ssize_t bbd_control(const char *buf, ssize_t len)
 {
 	printk("%s : %s \n", __func__, buf);
 
@@ -349,7 +350,7 @@ ssize_t bbd_control(const char *buf, ssize_t len)
  * bbd_common_open - Common open function for BBD devices
  *
  */
-int bbd_common_open(struct inode *inode, struct file *filp)
+static int bbd_common_open(struct inode *inode, struct file *filp)
 {
 	unsigned int minor = iminor(inode);
 	struct circ_buf *circ = &bbd.priv[minor].read_buf;
@@ -493,7 +494,7 @@ static unsigned int bbd_common_poll(struct file *filp, poll_table *wait)
  * @buf: contains sensor packet coming from gpsd/lhd
  *
  */
-ssize_t bbd_sensor_write(const char *buf, size_t size)
+static ssize_t bbd_sensor_write(const char *buf, size_t size)
 {
 	/* Copies into /dev/bbd_shmd.
 	*  If SHMD was sleeping in poll_wait, bbd_on_read() wakes it up also */
@@ -518,7 +519,7 @@ ssize_t bbd_sensor_write(const char *buf, size_t size)
  *  Receives control string from lhd and handles it
  *
  */
-ssize_t bbd_control_write(struct file *filp, const char __user *buf,
+static ssize_t bbd_control_write(struct file *filp, const char __user *buf,
 						  size_t size, loff_t *ppos)
 {
 	unsigned int minor = iminor(filp->f_path.dentry->d_inode);
@@ -533,7 +534,7 @@ ssize_t bbd_control_write(struct file *filp, const char __user *buf,
 	return bbd_control(bbd.priv[minor].write_buf, len);
 }
 
-ssize_t bbd_patch_read(struct file *filp, char __user *buf,
+static ssize_t bbd_patch_read(struct file *filp, char __user *buf,
 						size_t size, loff_t *ppos)
 {
 	ssize_t rd_size = size;
