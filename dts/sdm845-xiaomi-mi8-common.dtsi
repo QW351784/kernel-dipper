@@ -241,6 +241,52 @@
 		vin-supply = <&vph_pwr>;
 	};
 
+	/* 副摄 S5K3M3：原厂 cam_vana=BOB / cam_vdig=1.35V(GPIO92) / cam_vio=1.8V */
+	cam1_avdd: cam1-avdd-regulator {
+		compatible = "regulator-fixed";
+		regulator-name = "cam1_avdd";
+		regulator-min-microvolt = <2800000>;
+		regulator-max-microvolt = <2800000>;
+		gpio = <&tlmm 79 GPIO_ACTIVE_HIGH>;
+		enable-active-high;
+		startup-delay-us = <1000>;
+		vin-supply = <&vph_pwr>;
+	};
+
+	cam1_dvdd: cam1-dvdd-regulator {
+		compatible = "regulator-fixed";
+		regulator-name = "cam1_dvdd";
+		regulator-min-microvolt = <1350000>;
+		regulator-max-microvolt = <1350000>;
+		gpio = <&tlmm 92 GPIO_ACTIVE_HIGH>;
+		enable-active-high;
+		startup-delay-us = <1000>;
+		vin-supply = <&vph_pwr>;
+	};
+
+	/* 前摄 S5K3T1：原厂 cam_vana=BOB / cam_vdig=1.35V(PM8998 GPIO9) / cam_vio=1.8V */
+	cam2_avdd: cam2-avdd-regulator {
+		compatible = "regulator-fixed";
+		regulator-name = "cam2_avdd";
+		regulator-min-microvolt = <2800000>;
+		regulator-max-microvolt = <2800000>;
+		gpio = <&tlmm 29 GPIO_ACTIVE_HIGH>;
+		enable-active-high;
+		startup-delay-us = <1000>;
+		vin-supply = <&vph_pwr>;
+	};
+
+	cam2_dvdd: cam2-dvdd-regulator {
+		compatible = "regulator-fixed";
+		regulator-name = "cam2_dvdd";
+		regulator-min-microvolt = <1350000>;
+		regulator-max-microvolt = <1350000>;
+		gpio = <&pm8998_gpios 9 GPIO_ACTIVE_HIGH>;
+		enable-active-high;
+		startup-delay-us = <1000>;
+		vin-supply = <&vph_pwr>;
+	};
+
 	battery: battery {
 		compatible = "simple-battery";
 
@@ -1218,6 +1264,59 @@
 		};
 	};
 
+	cam1_default: cam1-default-state {
+		rst {
+			pins = "gpio28";
+			function = "gpio";
+			drive-strength = <2>;
+			bias-disable;
+		};
+
+		avdd {
+			pins = "gpio79";
+			function = "gpio";
+			drive-strength = <2>;
+			bias-disable;
+		};
+
+		dvdd {
+			pins = "gpio92";
+			function = "gpio";
+			drive-strength = <2>;
+			bias-disable;
+		};
+
+		mclk3 {
+			pins = "gpio16";
+			function = "cam_mclk";
+			drive-strength = <2>;
+			bias-disable;
+		};
+	};
+
+	cam2_default: cam2-default-state {
+		rst {
+			pins = "gpio104";
+			function = "gpio";
+			drive-strength = <2>;
+			bias-disable;
+		};
+
+		avdd {
+			pins = "gpio29";
+			function = "gpio";
+			drive-strength = <2>;
+			bias-disable;
+		};
+
+		mclk2 {
+			pins = "gpio15";
+			function = "cam_mclk";
+			drive-strength = <2>;
+			bias-disable;
+		};
+	};
+
 	// sdc2_default_state: sdc2-default-state {
 	// 	clk-pins {
 	// 		pins = "sdc2_clk";
@@ -1563,6 +1662,93 @@
 				clock-lanes = <7>;
 				data-lanes = <0 1 2 3>;
 				remote-endpoint = <&imx363_ep>;
+			};
+		};
+		port@1 {
+			reg = <1>;
+			csiphy1_ep: endpoint {
+				clock-lanes = <7>;
+				data-lanes = <0 1 2 3>;
+				remote-endpoint = <&s5k3m3_ep>;
+			};
+		};
+		port@2 {
+			reg = <2>;
+			csiphy2_ep: endpoint {
+				clock-lanes = <7>;
+				data-lanes = <0 1 2 3>;
+				remote-endpoint = <&s5k3t1_ep>;
+			};
+		};
+	};
+};
+
+/*
+ * 副摄/前摄：Mi8 原厂接线（LineageOS dipper-camera-sensor-mtp.dtsi）
+ *   副摄 S5K3M3  CCI1 0x10  CSIPHY1  MCLK3 gpio16  reset gpio28  vana gpio79  vdig gpio92
+ *   前摄 S5K3T1  CCI1 0x2d  CSIPHY2  MCLK2 gpio15  reset gpio104 vana gpio29  vdig pm8998 gpio9
+ */
+&cci_i2c1 {
+	status = "okay";
+
+	camera@10 {
+		compatible = "samsung,s5k3m3";
+		reg = <0x10>;
+
+		reset-gpios = <&tlmm 28 GPIO_ACTIVE_HIGH>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&cam1_default>;
+
+		clocks = <&clock_camcc CAM_CC_MCLK3_CLK>;
+		clock-names = "xvclk";
+		assigned-clocks = <&clock_camcc CAM_CC_MCLK3_CLK>;
+		assigned-clock-rates = <19200000>;
+
+		vddio-supply = <&cam_iovdd>;
+		vdda-supply = <&cam1_avdd>;
+		vddd-supply = <&cam1_dvdd>;
+
+		orientation = <0>;
+		rotation = <270>;
+		status = "okay";
+
+		port {
+			s5k3m3_ep: endpoint {
+				clock-lanes = <1>;
+				data-lanes = <1 2 3 4>;
+				link-frequencies = /bits/ 64 <595200000>;
+				remote-endpoint = <&csiphy1_ep>;
+			};
+		};
+	};
+
+	camera@2d {
+		compatible = "samsung,s5k3t1";
+		reg = <0x2d>;
+
+		reset-gpios = <&tlmm 104 GPIO_ACTIVE_HIGH>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&cam2_default>;
+
+		clocks = <&clock_camcc CAM_CC_MCLK2_CLK>;
+		clock-names = "xvclk";
+		assigned-clocks = <&clock_camcc CAM_CC_MCLK2_CLK>;
+		assigned-clock-rates = <24000000>;
+
+		vddio-supply = <&cam_iovdd>;
+		vdda-supply = <&cam2_avdd>;
+		vddd-supply = <&cam2_dvdd>;
+
+		orientation = <1>;
+		rotation = <90>;
+		status = "okay";
+
+		port {
+			s5k3t1_ep: endpoint {
+				clock-lanes = <1>;
+				data-lanes = <1 2 3 4>;
+				link-frequencies = /bits/ 64 <282000000>;
+				remote-endpoint = <&csiphy2_ep>;
 			};
 		};
 	};

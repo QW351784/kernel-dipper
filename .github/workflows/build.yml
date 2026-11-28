@@ -67,6 +67,17 @@ jobs:
             printf '\nconfig VIDEO_IMX363\n\ttristate "Sony IMX363 sensor support"\n\tselect V4L2_CCI_I2C\n\thelp\n\t  Sony IMX363 12MP CMOS sensor for Xiaomi Mi 8 (dipper).\n' >> kernel/drivers/media/i2c/Kconfig
           grep -q "CONFIG_VIDEO_IMX363" kernel/drivers/media/i2c/Makefile || \
             echo 'obj-$(CONFIG_VIDEO_IMX363) += imx363.o' >> kernel/drivers/media/i2c/Makefile
+          # 副摄 S5K3M3 / 前摄 S5K3T1（sdm845-mainline 社区驱动）
+          cp -v drivers/media/i2c/s5k3m3.c drivers/media/i2c/s5k3m3-regs.h \
+                drivers/media/i2c/s5k3t1.c kernel/drivers/media/i2c/
+          grep -q "config VIDEO_S5K3M3" kernel/drivers/media/i2c/Kconfig || \
+            printf '\nconfig VIDEO_S5K3M3\n\ttristate "Samsung S5K3M3 sensor support"\n\tdepends on I2C\n\tselect V4L2_CCI_I2C\n\thelp\n\t  Samsung S5K3M3 13MP telephoto CMOS sensor.\n' >> kernel/drivers/media/i2c/Kconfig
+          grep -q "CONFIG_VIDEO_S5K3M3" kernel/drivers/media/i2c/Makefile || \
+            echo 'obj-$(CONFIG_VIDEO_S5K3M3) += s5k3m3.o' >> kernel/drivers/media/i2c/Makefile
+          grep -q "config VIDEO_S5K3T1" kernel/drivers/media/i2c/Kconfig || \
+            printf '\nconfig VIDEO_S5K3T1\n\ttristate "Samsung S5K3T1 sensor support"\n\tdepends on I2C\n\tselect V4L2_CCI_I2C\n\thelp\n\t  Samsung S5K3T1 20MP front CMOS sensor.\n' >> kernel/drivers/media/i2c/Kconfig
+          grep -q "CONFIG_VIDEO_S5K3T1" kernel/drivers/media/i2c/Makefile || \
+            echo 'obj-$(CONFIG_VIDEO_S5K3T1) += s5k3t1.o' >> kernel/drivers/media/i2c/Makefile
           # 指纹：Goodix（platform bus）
           mkdir -p kernel/drivers/input/fingerprint
           cp -v drivers/input/fingerprint/*.c drivers/input/fingerprint/*.h \
@@ -168,6 +179,8 @@ jobs:
             --enable QCOM_RPMH \
             --enable ARM_QCOM_CPUFREQ_HW \
             --enable VIDEO_IMX363 \
+            --enable VIDEO_S5K3M3 \
+            --enable VIDEO_S5K3T1 \
             --enable SND_SOC_TAS2557 \
             --enable DRM_PANEL_SAMSUNG_EA8074 \
             --enable REGULATOR_QCOM_LABIBB \
