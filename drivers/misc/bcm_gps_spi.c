@@ -38,6 +38,7 @@
 #include <linux/miscdevice.h>
 #include <linux/time.h>
 #include <linux/io.h>
+#include <linux/pinctrl/consumer.h>
 #include <asm/irq.h>
 #include <linux/kernel_stat.h>
 #include <linux/pm_runtime.h>
@@ -45,6 +46,9 @@
 
 
 #include "bbd.h"
+
+void bcm_on_packet_received(void *_priv, unsigned char *data,
+			    unsigned int size);
 
 /* bbd.c 只在 CONFIG_BCM_GPS_SPI_DRIVER 下引用这些调试开关 */
 bool ssi_dbg;
