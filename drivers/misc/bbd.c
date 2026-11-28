@@ -494,7 +494,7 @@ static unsigned int bbd_common_poll(struct file *filp, poll_table *wait)
  * @buf: contains sensor packet coming from gpsd/lhd
  *
  */
-static ssize_t bbd_sensor_write(const char *buf, size_t size)
+static __maybe_unused ssize_t bbd_sensor_write(const char *buf, size_t size)
 {
 	/* Copies into /dev/bbd_shmd.
 	*  If SHMD was sleeping in poll_wait, bbd_on_read() wakes it up also */
