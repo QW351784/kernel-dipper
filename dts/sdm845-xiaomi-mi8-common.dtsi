@@ -1329,7 +1329,7 @@
 			output-low;
 			bias-disable;
 		};
-			nstandby {
+		nstandby {
 			pins = "gpio133";
 			function = "gpio";
 			output-low;

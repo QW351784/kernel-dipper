@@ -187,6 +187,255 @@ ssize_t bbd_send_packet(unsigned char *buf, size_t size)
 EXPORT_SYMBOL(bbd_send_packet);
 
 
+
+/*
+ * BBD ASIC 数据解析（从 Broadcom bbd_rpc_lh.c 的 TransportLayer 移植）
+ *
+ * bcm_gps_spi.c 把 SPI 收到的原始字节流直接丢进来，这里负责：
+ *  - 处理 B0 转义、11/13 软流控；
+ *  - 按 SOP/EOP 组包并做 CRC8 校验；
+ *  - 传感器 RPC(33) 走 /dev/bbd_sensor，其余原始包交给 GPS 的 read_buf。
+ * 没有这个函数，BCM47755 的 bcm_gps_spi.o 链接会直接报 undefined reference。
+ */
+#define BBD_TL_MAX_INCOMING	2048
+#define BBD_TL_MAX_HEADER	14
+#define BBD_TL_MSG_SIZE		(BBD_TL_MAX_INCOMING + BBD_TL_MAX_HEADER)
+#define BBD_TL_ESC_SIZE		((BBD_TL_MSG_SIZE + 2) * 2)
+#define BBD_RPC_SENSOR_RESPONSE	33
+
+#define BBD_XON			0x11
+#define BBD_XOFF		0x13
+#define BBD_ESCAPE		0xB0
+#define BBD_SOP			0x00
+#define BBD_EOP			0x01
+#define BBD_ESCAPED_ESCAPE	0x03
+#define BBD_ESCAPED_XON		0x04
+#define BBD_ESCAPED_XOFF	0x05
+
+#define BBD_WAIT_ESC_SOP	0
+#define BBD_WAIT_SOP		1
+#define BBD_WAIT_MSG		2
+#define BBD_WAIT_EOP		3
+
+static const unsigned char bbd_crc_table[] = {
+	0x00, 0x4d, 0x9a, 0xd7, 0x79, 0x34, 0xe3, 0xae, 0xf2, 0xbf, 0x68, 0x25, 0x8b, 0xc6, 0x11, 0x5c,
+	0xa9, 0xe4, 0x33, 0x7e, 0xd0, 0x9d, 0x4a, 0x07, 0x5b, 0x16, 0xc1, 0x8c, 0x22, 0x6f, 0xb8, 0xf5,
+	0x1f, 0x52, 0x85, 0xc8, 0x66, 0x2b, 0xfc, 0xb1, 0xed, 0xa0, 0x77, 0x3a, 0x94, 0xd9, 0x0e, 0x43,
+	0xb6, 0xfb, 0x2c, 0x61, 0xcf, 0x82, 0x55, 0x18, 0x44, 0x09, 0xde, 0x93, 0x3d, 0x70, 0xa7, 0xea,
+	0x3e, 0x73, 0xa4, 0xe9, 0x47, 0x0a, 0xdd, 0x90, 0xcc, 0x81, 0x56, 0x1b, 0xb5, 0xf8, 0x2f, 0x62,
+	0x97, 0xda, 0x0d, 0x40, 0xee, 0xa3, 0x74, 0x39, 0x65, 0x28, 0xff, 0xb2, 0x1c, 0x51, 0x86, 0xcb,
+	0x21, 0x6c, 0xbb, 0xf6, 0x58, 0x15, 0xc2, 0x8f, 0xd3, 0x9e, 0x49, 0x04, 0xaa, 0xe7, 0x30, 0x7d,
+	0x88, 0xc5, 0x12, 0x5f, 0xf1, 0xbc, 0x6b, 0x26, 0x7a, 0x37, 0xe0, 0xad, 0x03, 0x4e, 0x99, 0xd4,
+	0x7c, 0x31, 0xe6, 0xab, 0x05, 0x48, 0x9f, 0xd2, 0x8e, 0xc3, 0x14, 0x59, 0xf7, 0xba, 0x6d, 0x20,
+	0xd5, 0x98, 0x4f, 0x02, 0xac, 0xe1, 0x36, 0x7b, 0x27, 0x6a, 0xbd, 0xf0, 0x5e, 0x13, 0xc4, 0x89,
+	0x63, 0x2e, 0xf9, 0xb4, 0x1a, 0x57, 0x80, 0xcd, 0x91, 0xdc, 0x0b, 0x46, 0xe8, 0xa5, 0x72, 0x3f,
+	0xca, 0x87, 0x50, 0x1d, 0xb3, 0xfe, 0x29, 0x64, 0x38, 0x75, 0xa2, 0xef, 0x41, 0x0c, 0xdb, 0x96,
+	0x42, 0x0f, 0xd8, 0x95, 0x3b, 0x76, 0xa1, 0xec, 0xb0, 0xfd, 0x2a, 0x67, 0xc9, 0x84, 0x53, 0x1e,
+	0xeb, 0xa6, 0x71, 0x3c, 0x92, 0xdf, 0x08, 0x45, 0x19, 0x54, 0x83, 0xce, 0x60, 0x2d, 0xfa, 0xb7,
+	0x5d, 0x10, 0xc7, 0x8a, 0x24, 0x69, 0xbe, 0xf3, 0xaf, 0xe2, 0x35, 0x78, 0xd6, 0x9b, 0x4c, 0x01,
+	0xf4, 0xb9, 0x6e, 0x23, 0x8d, 0xc0, 0x17, 0x5a, 0x06, 0x4b, 0x9c, 0xd1, 0x7f, 0x32, 0xe5, 0xa8,
+};
+
+static inline unsigned char bbd_crc8(unsigned char *state, unsigned char data)
+{
+	*state = bbd_crc_table[*state ^ data];
+	return *state;
+}
+
+static unsigned char bbd_crc8_many(unsigned char *state,
+				   const unsigned char *data, unsigned int len)
+{
+	while (len--)
+		*state = bbd_crc_table[*state ^ (*data++)];
+	return *state;
+}
+
+static unsigned int bbd_parser_state;
+static unsigned int bbd_rx_len;
+static unsigned int bbd_esc_len;
+static unsigned char bbd_rx_msg[BBD_TL_MSG_SIZE];
+static unsigned char bbd_rx_esc[BBD_TL_ESC_SIZE];
+
+extern void bcm_on_packet_received(void *priv, unsigned char *data,
+				   unsigned int size);
+
+static void bbd_tl_dispatch(unsigned char *p, unsigned int len, void *priv)
+{
+	bool raw_to_gps = false;
+
+	while (len) {
+		unsigned int id, rpc_len;
+
+		id = *p++;
+		len--;
+		if (id & 0x80) {
+			if (!len)
+				return;
+			id = ((id & 0x7f) << 8) | *p++;
+			len--;
+		}
+		if (!len)
+			return;
+		rpc_len = *p++;
+		len--;
+		if (rpc_len & 0x80) {
+			if (!len)
+				return;
+			rpc_len = ((rpc_len & 0x7f) << 8) | *p++;
+			len--;
+		}
+		if (rpc_len > len)
+			return;
+
+		if (id == BBD_RPC_SENSOR_RESPONSE && rpc_len >= 2) {
+			unsigned int size = p[0] | (p[1] << 8);
+
+			if (size + 2 <= rpc_len && size <= 1022)
+				bbd_send_packet(p + 2, size);
+		} else {
+			raw_to_gps = true;
+		}
+		p += rpc_len;
+		len -= rpc_len;
+	}
+
+	if (raw_to_gps)
+		bcm_on_packet_received(priv, bbd_rx_esc, bbd_esc_len);
+}
+
+static bool bbd_tl_packet_received(void *priv)
+{
+	unsigned char crc = 0;
+	unsigned char *p;
+	unsigned int rem;
+	unsigned short payload_size, flags;
+	unsigned int i;
+
+	if (bbd_rx_len < 4)
+		return false;
+
+	crc = bbd_crc8_many(&crc, &bbd_rx_msg[1], bbd_rx_len - 2);
+	/* CRC 高低半字节互换，和 Broadcom 固件保持一致 */
+	crc = ((crc & 0x0f) << 4) | ((crc & 0xf0) >> 4);
+	if (crc != bbd_rx_msg[bbd_rx_len - 1])
+		return false;
+
+	p = bbd_rx_msg;
+	p++; /* seq id，校验通过即可，重发由固件处理 */
+	payload_size = *p++;
+	flags = *p++;
+	rem = bbd_rx_len - 1 - 3;
+
+	for (i = 0; i < 16 && flags && rem > 0; i++) {
+		unsigned short bit = 1 << i;
+		unsigned char detail;
+
+		if (!(flags & bit))
+			continue;
+		flags &= ~bit;
+		detail = *p++;
+		rem--;
+
+		if (bit == (1 << 6)) {		/* FLAG_SIZE_EXTENDED */
+			payload_size |= (unsigned short)detail << 8;
+		} else if (bit == (1 << 7)) {	/* FLAG_EXTENDED */
+			flags |= (unsigned short)detail << 8;
+		} else if (bit == (1 << 0) || bit == (1 << 1) ||
+			   bit == (1 << 2) || bit == (1 << 3) ||
+			   bit == (1 << 4) || bit == (1 << 5) ||
+			   bit == (1 << 8) || bit == (1 << 9)) {
+			/* ACK/可靠包/丢包/垃圾/internal/ignore，只消费 detail */
+		} else {
+			/* 未知 flag，按协议视为坏包 */
+			return false;
+		}
+	}
+
+	if (flags || payload_size != rem)
+		return false;
+
+	bbd_tl_dispatch(p, payload_size, priv);
+	return true;
+}
+
+void bbd_parse_asic_data(unsigned char *pucData, unsigned short usLen,
+			 void (*to_gpsd)(unsigned char *packet,
+					 unsigned short len, void *priv),
+			 void *priv)
+{
+	unsigned int i;
+
+	(void)to_gpsd;
+
+	for (i = 0; i < usLen; i++) {
+		unsigned char ucData = pucData[i];
+
+		if (bbd_esc_len < sizeof(bbd_rx_esc))
+			bbd_rx_esc[bbd_esc_len++] = ucData;
+
+		if (ucData == BBD_XON || ucData == BBD_XOFF)
+			continue;
+
+		switch (bbd_parser_state) {
+		case BBD_WAIT_ESC_SOP:
+			if (ucData == BBD_ESCAPE)
+				bbd_parser_state = BBD_WAIT_SOP;
+			break;
+		case BBD_WAIT_SOP:
+			if (ucData == BBD_SOP) {
+				bbd_parser_state = BBD_WAIT_MSG;
+				bbd_rx_len = 0;
+			} else if (ucData != BBD_ESCAPE) {
+				bbd_parser_state = BBD_WAIT_ESC_SOP;
+			}
+			break;
+		case BBD_WAIT_MSG:
+			if (ucData == BBD_ESCAPE) {
+				bbd_parser_state = BBD_WAIT_EOP;
+			} else if (bbd_rx_len < sizeof(bbd_rx_msg)) {
+				bbd_rx_msg[bbd_rx_len++] = ucData;
+			} else {
+				bbd_parser_state = BBD_WAIT_ESC_SOP;
+			}
+			break;
+		case BBD_WAIT_EOP:
+			if (ucData == BBD_EOP) {
+				bbd_tl_packet_received(priv);
+				bbd_esc_len = 0;
+				bbd_parser_state = BBD_WAIT_ESC_SOP;
+			} else if (ucData == BBD_ESCAPED_ESCAPE) {
+				if (bbd_rx_len < sizeof(bbd_rx_msg)) {
+					bbd_rx_msg[bbd_rx_len++] = BBD_ESCAPE;
+					bbd_parser_state = BBD_WAIT_MSG;
+				} else {
+					bbd_parser_state = BBD_WAIT_ESC_SOP;
+				}
+			} else if (ucData == BBD_ESCAPED_XON) {
+				if (bbd_rx_len < sizeof(bbd_rx_msg)) {
+					bbd_rx_msg[bbd_rx_len++] = BBD_XON;
+					bbd_parser_state = BBD_WAIT_MSG;
+				} else {
+					bbd_parser_state = BBD_WAIT_ESC_SOP;
+				}
+			} else if (ucData == BBD_ESCAPED_XOFF) {
+				if (bbd_rx_len < sizeof(bbd_rx_msg)) {
+					bbd_rx_msg[bbd_rx_len++] = BBD_XOFF;
+					bbd_parser_state = BBD_WAIT_MSG;
+				} else {
+					bbd_parser_state = BBD_WAIT_ESC_SOP;
+				}
+			} else {
+				bbd_parser_state = BBD_WAIT_ESC_SOP;
+			}
+			break;
+		default:
+			bbd_parser_state = BBD_WAIT_ESC_SOP;
+			break;
+		}
+	}
+}
+EXPORT_SYMBOL(bbd_parse_asic_data);
+
 /**
  * bbd_pull_packet - Interface function called
  * from SHMD to read sensor packet.
