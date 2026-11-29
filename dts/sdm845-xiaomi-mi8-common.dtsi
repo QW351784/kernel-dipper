@@ -315,6 +315,54 @@
 		vin-supply = <&vph_pwr>;
 	};
 
+	/* IR 摄像头 OV7251：VANA 3.3V(PM8998 BOB, GPIO91 使能) /
+	 * VDIG 1.5V(GPIO99) / VDDIO 1.8V。原厂 camera_ir_ldo 就是 GPIO99。
+	 */
+	ir_vana: ir-vana-regulator {
+		compatible = "regulator-fixed";
+		regulator-name = "ir_vana";
+		regulator-min-microvolt = <3300000>;
+		regulator-max-microvolt = <3300000>;
+		gpio = <&tlmm 91 GPIO_ACTIVE_HIGH>;
+		enable-active-high;
+		startup-delay-us = <1000>;
+		vin-supply = <&vreg_bob>;
+	};
+
+	camera_ir_ldo: camera-ir-ldo-regulator {
+		compatible = "regulator-fixed";
+		regulator-name = "camera_ir_ldo";
+		regulator-min-microvolt = <1500000>;
+		regulator-max-microvolt = <1500000>;
+		gpio = <&tlmm 99 GPIO_ACTIVE_HIGH>;
+		enable-active-high;
+		startup-delay-us = <1000>;
+		vin-supply = <&vph_pwr>;
+	};
+
+	/* 后摄/副摄 VCM 供电：TLMM26 / TLMM21，2.8V */
+	actuator_rear_reg: actuator-rear-regulator {
+		compatible = "regulator-fixed";
+		regulator-name = "actuator_rear_regulator";
+		regulator-min-microvolt = <2800000>;
+		regulator-max-microvolt = <2800000>;
+		gpio = <&tlmm 26 GPIO_ACTIVE_HIGH>;
+		enable-active-high;
+		startup-delay-us = <1000>;
+		vin-supply = <&vreg_bob>;
+	};
+
+	actuator_rear_aux_reg: actuator-rear-aux-regulator {
+		compatible = "regulator-fixed";
+		regulator-name = "actuator_rear_aux_regulator";
+		regulator-min-microvolt = <2800000>;
+		regulator-max-microvolt = <2800000>;
+		gpio = <&tlmm 21 GPIO_ACTIVE_HIGH>;
+		enable-active-high;
+		startup-delay-us = <1000>;
+		vin-supply = <&vreg_bob>;
+	};
+
 	battery: battery {
 		compatible = "simple-battery";
 
@@ -1180,9 +1228,29 @@
 &pmi8998_lpg {
 	status = "okay";
 
+	/*
+	 * Mi 8 notification LED is a three-channel RGB LED on PMI8998 LPG
+	 * channels 3/4/5.  Vendor labels these red/green/blue and Android's
+	 * lights HAL addresses them as /sys/class/leds/{red,green,blue}.
+	 */
+	led@3 {
+		reg = <3>;
+		label = "red";
+		color = <LED_COLOR_ID_RED>;
+		function = LED_FUNCTION_STATUS;
+	};
+
+	led@4 {
+		reg = <4>;
+		label = "green";
+		color = <LED_COLOR_ID_GREEN>;
+		function = LED_FUNCTION_STATUS;
+	};
+
 	led@5 {
 		reg = <5>;
-		color = <LED_COLOR_ID_WHITE>;
+		label = "blue";
+		color = <LED_COLOR_ID_BLUE>;
 		function = LED_FUNCTION_STATUS;
 	};
 };
@@ -1192,17 +1260,32 @@
 	status = "okay";
 
 	/*
-	 * Vendor maps the rear main flashlight to PMI8998 flash channel 3
-	 * (qcom,id = 3): 750 mA flash, 500 mA torch, 1280 ms timeout.
-	 * The first two channels are the IR/face illuminator paths; channel 3
-	 * is the visible rear LED used by torch/camera.
+	 * Vendor dipper mapping (pmi8998 flash controller):
+	 *   rear  : flash0 + flash1, i.e. 1-based led-sources <1 2>
+	 *   front : flash2,           i.e. 1-based led-source  <3>
+	 *   IR    : switch2 on flash2, same channel as front but a separate
+	 *           physical emitter; exposed as /sys/class/leds/ir.
+	 *
+	 * The Android lights HAL looks for /sys/class/leds/white and
+	 * /sys/class/leds/ir, hence the explicit labels.
 	 */
 	led-0 {
+		label = "white";
+		function = LED_FUNCTION_FLASH;
+		color = <LED_COLOR_ID_WHITE>;
+		led-sources = <1 2>;
+		led-max-microamp = <500000>;
+		flash-max-microamp = <1500000>;
+		flash-max-timeout-us = <1280000>;
+	};
+
+	led-1 {
+		label = "ir";
 		function = LED_FUNCTION_FLASH;
 		color = <LED_COLOR_ID_WHITE>;
 		led-sources = <3>;
-		led-max-microamp = <500000>;
-		flash-max-microamp = <750000>;
+		led-max-microamp = <750000>;
+		flash-max-microamp = <1500000>;
 		flash-max-timeout-us = <1280000>;
 	};
 };
@@ -1233,7 +1316,9 @@
 };
 
 &pm8998_resin {
+	label = "volume_down";
 	linux,code = <KEY_VOLUMEDOWN>;
+	wakeup-source;
 	status = "okay";
 };
 
@@ -1257,7 +1342,11 @@
 
 &pmi8998_haptics {
 	status = "okay";
+	qcom,actuator-type = <HAP_TYPE_LRA>;
+	qcom,play-mode = <HAP_PLAY_BUFFER>;
+	qcom,wave-shape = <HAP_WAVE_SINE>;
 	qcom,wave-play-rate-us = <4878>;
+	qcom,brake-pattern = <0x3 0x3 0x2 0x1>;
 };
 
 // 6.18 无 q6cvp 节点，注释（音频 voice 服务在 6.18 已重构）
@@ -1442,6 +1531,22 @@
 
 		mclk2 {
 			pins = "gpio15";
+			function = "cam_mclk";
+			drive-strength = <2>;
+			bias-disable;
+		};
+	};
+
+	cam_ir_default: cam-ir-default-state {
+		rst {
+			pins = "gpio25";
+			function = "gpio";
+			drive-strength = <2>;
+			bias-disable;
+		};
+
+		mclk1 {
+			pins = "gpio14";
 			function = "cam_mclk";
 			drive-strength = <2>;
 			bias-disable;
@@ -1825,6 +1930,15 @@
 				remote-endpoint = <&s5k3t1_ep>;
 			};
 		};
+
+		port@3 {
+			reg = <3>;
+			csiphy3_ep: endpoint {
+				clock-lanes = <7>;
+				data-lanes = <1>;
+				remote-endpoint = <&ov7251_ep>;
+			};
+		};
 	};
 };
 
@@ -1867,6 +1981,15 @@
 		};
 	};
 
+	/* 副摄 VCM：AK7372，CCI1 0x0c */
+	lens@c {
+		compatible = "asahi-kasei,ak7372";
+		reg = <0x0c>;
+		vdd-supply = <&actuator_rear_aux_reg>;
+		vio-supply = <&cam_iovdd>;
+		status = "okay";
+	};
+
 	camera@2d {
 		compatible = "samsung,s5k3t1";
 		reg = <0x2d>;
@@ -1900,6 +2023,51 @@
 };
 
 &cci_i2c0 {
+	/*
+	 * IR 人脸摄像头 OV7251，CCI master 0，MCLK1，reset TLMM25。
+	 * 原厂 `qcom,cam-sensor@3` 只给 CCI/CSI 序号，实际 I2C 地址是
+	 * 0x20（OV7251 SID 选择脚接低；EEPROM 在 0x60）。
+	 */
+	camera@20 {
+		compatible = "ovti,ov7251";
+		reg = <0x20>;
+
+		reset-gpios = <&tlmm 25 GPIO_ACTIVE_LOW>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&cam_ir_default>;
+
+		clocks = <&clock_camcc CAM_CC_MCLK1_CLK>;
+		clock-names = "xclk";
+		assigned-clocks = <&clock_camcc CAM_CC_MCLK1_CLK>;
+		assigned-clock-rates = <24000000>;
+
+		vdddo-supply = <&cam_iovdd>;
+		vddd-supply = <&camera_ir_ldo>;
+		vdda-supply = <&ir_vana>;
+
+		orientation = <1>;
+		rotation = <90>;
+		status = "okay";
+
+		port {
+			ov7251_ep: endpoint {
+				clock-lanes = <1>;
+				data-lanes = <1>;
+				link-frequencies = /bits/ 64 <240000000>;
+				remote-endpoint = <&csiphy3_ep>;
+			};
+		};
+	};
+
+	/* 相机 VCM：AK7372，CCI0 0x0c */
+	lens@c {
+		compatible = "asahi-kasei,ak7372";
+		reg = <0x0c>;
+		vdd-supply = <&actuator_rear_reg>;
+		vio-supply = <&cam_iovdd>;
+		status = "okay";
+	};
+
 	camera@10 {
 		compatible = "sony,imx363";
 		reg = <0x10>;

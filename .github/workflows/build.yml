@@ -89,6 +89,16 @@ jobs:
             printf '\nobj-y += fingerprint/\n' >> kernel/drivers/input/Makefile
           grep -q "sdm845-xiaomi-mi8-dipper.dtb" kernel/arch/arm64/boot/dts/qcom/Makefile && echo "dtb 已注册" || \
             echo 'dtb-$(CONFIG_ARCH_QCOM) += sdm845-xiaomi-mi8-dipper.dtb' >> kernel/arch/arm64/boot/dts/qcom/Makefile
+          # 触觉震动：PMI8998 SPMI haptics（6.18 主线没有，移植 sdm845-mainline 驱动）
+          cp -v drivers/input/misc/qcom-spmi-haptics.c kernel/drivers/input/misc/
+          grep -q "config INPUT_QCOM_SPMI_HAPTICS" kernel/drivers/input/misc/Kconfig || \
+            printf '\nconfig INPUT_QCOM_SPMI_HAPTICS\n\ttristate "Qualcomm SPMI haptics"\n\tdepends on MFD_SPMI_PMIC\n\tselect INPUT_FF_MEMLESS\n\thelp\n\t  PMI8998 SPMI haptics (LRA/ERM) on Xiaomi Mi 8.\n' >> kernel/drivers/input/misc/Kconfig
+          grep -q "qcom-spmi-haptics" kernel/drivers/input/misc/Makefile || \
+            echo 'obj-$(CONFIG_INPUT_QCOM_SPMI_HAPTICS) += qcom-spmi-haptics.o' >> kernel/drivers/input/misc/Makefile
+
+          # 相机 VCM：Mi 8 主摄/副摄都是 AK7372；主线只有 AK7375 驱动，补 AK7372 兼容项
+          python3 scripts/patch-ak7372.py
+
           # ION：兼容层（DMA-BUF 后端），给老 gralloc / QSEECom 用
           cp -v uapi/ion.h kernel/include/uapi/linux/ion.h
           cp -v drivers/misc/ion_compat.c kernel/drivers/misc/ion_compat.c
@@ -243,6 +253,11 @@ jobs:
             --enable BACKLIGHT_QCOM_WLED \
             --enable LEDS_CLASS_FLASH \
             --enable LEDS_QCOM_FLASH \
+            --enable LEDS_QCOM_LPG \
+            --enable INPUT_PM8941_PWRKEY \
+            --enable INPUT_QCOM_SPMI_HAPTICS \
+            --enable VIDEO_OV7251 \
+            --enable VIDEO_AK7375 \
             --enable V4L2_FLASH_LED_CLASS \
             --enable BCM_GPS_SPI_DRIVER \
             --enable SENSORS_SSC \
@@ -286,7 +301,13 @@ jobs:
           echo -n "disp_vddio_vreg 节点数: "; grep -c "disp_vddio_vreg" /tmp/mi8.dts
           echo -n "mss 固件名: "; grep -A2 "mss-pil" /tmp/mi8.dts | grep -m1 firmware-name || echo "未找到"
           echo -n "ipa 节点: "; grep -c "gsi-loader" /tmp/mi8.dts
-          echo "=== 本轮外设节点 ==="
+          echo "=== 本轮剩余驱动节点 ==="
+          for x in 'pm8941_resin' 'led@3' 'led@4' 'led@5' 'white' 'ir' 'spmi_haptics' 'ak7372' 'ov7251' 'csiphy3'; do
+            printf '%-20s ' "$x"; grep -c "$x" /tmp/mi8.dts || true
+          done
+          echo "=== 本轮剩余驱动符号 ==="
+          strings arch/arm64/boot/Image 2>/dev/null | grep -m5 -E 'spmi_haptics|ak7372|ov7251|pmi8998-lpg' || true
+          echo "=== 本轮剩余驱动节点 ==="
           for x in 'pmi8998-wled' 'qcom,spmi-flash-led' 'gpio-keys' 'ssp,bcm4775' 'qcom,msm-ssc-sensors'; do
             printf '%-28s ' "$x"; grep -c "$x" /tmp/mi8.dts
           done
