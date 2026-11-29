@@ -31,7 +31,7 @@
 
 static u32 ssc_read_qtimer(void)
 {
-	u64 val = arch_counter_get_cntvct();
+	u64 val = __arch_counter_get_cntvct();
 
 	/* 19.2 MHz QTimer -> 32 kHz DSPS clock, without 64-bit overflow. */
 	val <<= 4;
