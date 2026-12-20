@@ -213,6 +213,20 @@ def main():
               u32s(n, "touchscreen-size-y") == [2248],
               "touch touchscreen-size 1080x2248",
               f"{u32s(n, 'touchscreen-size-x')}x{u32s(n, 'touchscreen-size-y')}")
+        mask = n["props"].get("st,active-scan-mask")
+        ck.expect_value(mask == b"\x01",
+                        "touch active-scan-mask=0x01 (避免 Mi8 固件 0xff 锁死)",
+                        repr(mask))
+        ck.expect_value(slist(n, "pinctrl-names") == ["default", "sleep"],
+                        "touch pinctrl-names = default/sleep",
+                        str(slist(n, "pinctrl-names")))
+        ck.expect_prop(n, "pinctrl-0")
+        ck.expect_prop(n, "pinctrl-1")
+    ck.ok(ck.find_path("/ts-active-state") is not None and
+          ck.find_path("/ts-int-suspend-state") is not None and
+          ck.find_path("/ts-reset-suspend-state") is not None,
+          "touch pinctrl state 节点存在",
+          "ts-active-state / ts-int-suspend-state / ts-reset-suspend-state")
 
     # 6. NFC：PN553
     n = ck.expect_node("nfc", compat="nxp,nxp-nci-i2c")

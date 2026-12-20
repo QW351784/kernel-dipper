@@ -1,0 +1,51 @@
+From: QW351784 <qw351784@users.noreply.github.com>
+Subject: [PATCH] Input: stmfts: allow DT to override FTS5 active scan mask
+
+The FTS5 driver enables every active scan mode with mask 0xff. On the
+Xiaomi Mi 8 (dipper), Xiaomi's st_fts_e1.ftb firmware locks up when 0xff
+is written, while the ACTIVE_MULTI_TOUCH-only mask 0x01 works (observed
+on the downstream FTS driver by taygoth).
+
+Add an optional st,active-scan-mask device property so boards can narrow
+the mask. The default remains 0xff, preserving behavior for existing
+boards.
+
+diff --git a/drivers/input/touchscreen/stmfts.c b/drivers/input/touchscreen/stmfts.c
+--- a/drivers/input/touchscreen/stmfts.c
++++ b/drivers/input/touchscreen/stmfts.c
+@@ -18,6 +18,7 @@
+ #include <linux/module.h>
+ #include <linux/of_device.h>
+ #include <linux/pm_runtime.h>
++#include <linux/property.h>
+ #include <linux/regulator/consumer.h>
+ 
+ /* I2C commands */
+@@ -126,6 +127,7 @@
+ 	u8 config_id;
+ 	u8 config_ver;
+ 
++	u8 active_scan_mask;
+ 	u8 data[STMFTS_DATA_MAX_SIZE];
+ 
+ 	struct completion cmd_done;
+@@ -636,7 +638,7 @@
+ 	sdata->running = true;
+ 	mutex_unlock(&sdata->mutex);
+ 
+-	err = stmfts5_set_scan_mode(sdata, 0xff);
++	err = stmfts5_set_scan_mode(sdata, sdata->active_scan_mask);
+ 	if (err) {
+ 		pm_runtime_put_sync(&sdata->client->dev);
+ 		return err;
+@@ -1066,6 +1068,10 @@
+ 
+ 	sdata->ops = of_device_get_match_data(dev);
+ 
++	sdata->active_scan_mask = 0xff;
++	device_property_read_u8(dev, "st,active-scan-mask",
++				&sdata->active_scan_mask);
++
+ 	err = devm_regulator_bulk_get_const(dev,
+ 					    ARRAY_SIZE(stmfts_supplies),
+ 					    stmfts_supplies,

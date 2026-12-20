@@ -1,0 +1,24 @@
+From: QW351784 <qw351784@users.noreply.github.com>
+Subject: [PATCH] dt-bindings: input: st,stmfts: document st,active-scan-mask
+
+Document the optional FTS5 active scan mask override used to work around
+firmware that cannot handle the default 0xff mask, such as the Xiaomi
+Mi 8 st_fts_e1.ftb firmware.
+
+diff --git a/Documentation/devicetree/bindings/input/touchscreen/st,stmfts.yaml b/Documentation/devicetree/bindings/input/touchscreen/st,stmfts.yaml
+--- a/Documentation/devicetree/bindings/input/touchscreen/st,stmfts.yaml
++++ b/Documentation/devicetree/bindings/input/touchscreen/st,stmfts.yaml
+@@ -53,6 +53,13 @@
+     description: Switch between touchscreen SLPI and AP mode.
+     maxItems: 1
+ 
++  st,active-scan-mask:
++    $ref: /schemas/types.yaml#/definitions/uint8
++    description:
++      Optional active scan mode mask for the FTS5 controller. Defaults to
++      0xff (all scan modes); boards whose firmware cannot handle the full
++      mask can narrow it, for example to 0x01 for multi-touch only.
++
+   reset-gpios:
+     description: Reset GPIO (active-low)
+     maxItems: 1

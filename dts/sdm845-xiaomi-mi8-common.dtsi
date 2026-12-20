@@ -1242,11 +1242,16 @@
 		reg = <0x49>;
 		interrupt-parent = <&tlmm>;
 		interrupts = <31 8>;	/* IRQ_TYPE_LEVEL_LOW */
+		pinctrl-names = "default", "sleep";
+		pinctrl-0 = <&ts_active>;
+		pinctrl-1 = <&ts_int_suspend &ts_reset_suspend>;
 		reset-gpios = <&tlmm 32 GPIO_ACTIVE_LOW>;
 		vdd-supply = <&disp_vddio_vreg>;
 		avdd-supply = <&vreg_l28a_3p3>;
 		touchscreen-size-x = <1080>;
 		touchscreen-size-y = <2248>;
+		/* Mi 8 的 st_fts_e1.ftb 固件写 0xff 会锁死，只开多点触控即可。 */
+		st,active-scan-mask = /bits/ 8 <0x01>;
 	};
 };
 
@@ -1690,36 +1695,27 @@
 	// 	bias-pull-up;
 	// };
 
-	// ts_int_default: ts-int-default-state {
-	// 	pins = "gpio31";
-	// 	function = "gpio";
-	// 	drive-strength = <16>;
-	// 	bias-pull-down;
-	// 	input-enable;
-	// };
+	/* 触摸屏引脚（取自官方 dipper-p0-pinctrl.dtsi / taygoth 真机）：IRQ=gpio31, RESET=gpio32 */
+	ts_active: ts-active-state {
+		pins = "gpio31", "gpio32";
+		function = "gpio";
+		drive-strength = <16>;
+		bias-pull-up;
+	};
 
-	// ts_reset_default: ts-reset-default-state {
-	// 	pins = "gpio32";
-	// 	function = "gpio";
-	// 	drive-strength = <16>;
-	// 	output-high;
-	// };
+	ts_int_suspend: ts-int-suspend-state {
+		pins = "gpio31";
+		function = "gpio";
+		drive-strength = <2>;
+		bias-disable;
+	};
 
-	// ts_int_sleep: ts-int-sleep-state {
-	// 	pins = "gpio31";
-	// 	function = "gpio";
-	// 	drive-strength = <2>;
-	// 	bias-pull-down;
-	// 	input-enable;
-	// };
-
-	// ts_reset_sleep: ts-reset-sleep-state {
-	// 	pins = "gpio32";
-	// 	function = "gpio";
-	// 	drive-strength = <2>;
-	// 	bias-disable;
-	// 	output-low;
-	// };
+	ts_reset_suspend: ts-reset-suspend-state {
+		pins = "gpio32";
+		function = "gpio";
+		drive-strength = <2>;
+		bias-disable;
+	};
 
 	/* NFC PN553：IRQ=gpio63, VEN=gpio128, FIRM=gpio88（取自下游 dipper DTS） */
 	nfc_default: nfc-default-state {
