@@ -246,7 +246,8 @@ def main():
     # 8. USB Type-C / PD：PMI8998 TCPM + VBUS regulator + dwc3 role-switch
     n = ck.expect_node("pmi8998_typec", compat="qcom,pmi8998-typec")
     if n:
-        ck.expect_value(len(u32s(n, "reg")) == 4, "typec reg 为两个地址 (0x1300, 0x1700)",
+        ck.expect_value(u32s(n, "reg") == [0x1300, 0x1700],
+                        "typec reg 为两个地址 (0x1300, 0x1700)",
                         str(u32s(n, "reg")))
         ck.expect_prop(n, "vdd-vbus-supply")
         ck.expect_prop(n, "vdd-pdphy-supply")
