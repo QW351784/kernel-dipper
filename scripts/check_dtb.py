@@ -193,11 +193,15 @@ def main():
     snd = ck.find_path("/sound")
     routes = slist(snd, "audio-routing") if snd else []
     if snd:
-        ck.ok("AMIC1" in routes and "MIC BIAS4" in routes and
-              "AMIC3" in routes and "MIC BIAS1" in routes,
-              "audio-routing 小米8 mic bias 走线", f"{len(routes)} 项")
-        ck.ok("ADC1" in routes and "ADC2" in routes and "ADC3" in routes,
-              "audio-routing 含 ADC1..3 MCLK", f"{len(routes)} 项")
+        pairs = [(routes[i], routes[i + 1]) for i in range(0, len(routes) - 1, 2)]
+        ck.ok(("AMIC1", "MIC BIAS4") in pairs and ("AMIC2", "MIC BIAS2") in pairs and
+              ("AMIC3", "MIC BIAS1") in pairs,
+              "audio-routing 小米8 mic bias 走线", f"{len(pairs)} 对")
+        need = [(f"ADC{i}", "MCLK") for i in (1, 2, 3)] + \
+               [(f"AMIC{i}", "MCLK") for i in (1, 2, 3)]
+        ck.ok(all(p in pairs for p in need),
+              "audio-routing 含 ADC1..3/AMIC1..3 MCLK",
+              f"{sum(p in pairs for p in need)}/6")
 
     # 5. 触摸屏：FTS5
     n = ck.expect_node("touchscreen", path="/touchscreen@49")

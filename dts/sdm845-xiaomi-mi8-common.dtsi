@@ -1861,9 +1861,13 @@
 		"ADC1", "MCLK",
 		"ADC2", "MCLK",
 		"ADC3", "MCLK",
+		"AMIC1", "MCLK",
+		"AMIC2", "MCLK",
+		"AMIC3", "MCLK",
 		/* 小米8 的 mic bias 走线与 beryllium 不同（下游 tavil 卡）：
 		 * AMIC1<-BIAS4（主麦）、AMIC2<-BIAS2（耳机麦）、AMIC3<-BIAS1（底麦）。
-		 * ADC 也要挂 MCLK，否则纯录音（无 SLIMBUS 播放）时录到全 0。
+		 * ADC 和 AMIC 都挂 MCLK（Mechres 实测 + taygoth 配置），
+		 * 否则纯录音（无 SLIMBUS 播放）时录到全 0。
 		 */
 		"AMIC1", "MIC BIAS4",
 		"AMIC2", "MIC BIAS2",

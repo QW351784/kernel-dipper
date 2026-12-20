@@ -1077,9 +1077,9 @@ static int imx363_power_off(struct device *dev)
 	struct v4l2_subdev *sd = dev_get_drvdata(dev);
 	struct imx363 *imx363 = to_imx363(sd);
 
-	clk_disable_unprepare(imx363->clk);
-
 	gpiod_set_value_cansleep(imx363->reset_gpio, 1);
+
+	clk_disable_unprepare(imx363->clk);
 
 	regulator_bulk_disable(IMX363_NUM_SUPPLIES, imx363->supplies);
 

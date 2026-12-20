@@ -24,3 +24,9 @@ Xiaomi Mi8 (dipper / SDM845) 的 mainline 7.3.10 编译仓库。
 - `dts/sdm845-xiaomi-mi8-common.dtsi`：启用 `pmi8998_typec`/`pmi8998_vbus`，加 `usb-c-connector`（dual power/data role、source/sink PDO、sink-vdos 身份），`usb_1_dwc3` 改 `dr_mode = "otg"` + `usb-role-switch`，只保留 USB2 HS PHY。
 - `drivers/media/i2c/imx363.c`：按 taygoth 在小米8 真机上的发现，`imx363_power_on()` 改为先开 MCLK 再上电/释放 reset（原顺序在小米8 上 sensor 不 ACK I2C，读 chip-id 报 -ENXIO）。
 - 配置：`TYPEC`、`TYPEC_TCPM`、`TYPEC_QCOM_PMIC`、`USB_DWC3_DUAL_ROLE`、`USB_ROLE_SWITCH`、`USB_CONFIGFS`（含 `USB_CONFIGFS_F_FS`，设备模式 gadget 可用）、`REGULATOR_QCOM_USB_VBUS` 编进 Image。
+
+## 补齐项（第三轮）
+
+- `drivers/media/i2c/s5k3m3.c`：`s5k3m3_power_on()` 同样改为先开 MCLK 再上电、最后释放 reset（副摄 S5K3M3 与主摄共用同款 cam_cc gated 时钟）。
+- `drivers/media/i2c/imx363.c`：`imx363_power_off()` 改为先拉 reset 再关 MCLK / 断电，与上电顺序对称。
+- `dts/sdm845-xiaomi-mi8-common.dtsi`：audio-routing 补 `AMIC1..3 -> MCLK`（与 `ADC1..3 -> MCLK` 并存），录音链路更稳。

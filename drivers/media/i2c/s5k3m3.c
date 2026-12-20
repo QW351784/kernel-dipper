@@ -90,15 +90,22 @@ static int s5k3m3_power_on(struct device *dev)
 	struct s5k3m3 *s = to_s5k3m3(dev_get_drvdata(dev));
 	int ret;
 
-	ret = regulator_bulk_enable(ARRAY_SIZE(s->supplies), s->supplies);
+	/*
+	 * EXTCLK 必须先于供电和 reset 释放稳定（与 imx363 相同）：
+	 * 小米8 的 cam_cc_mclk3 在 clk_prepare_enable() 前保持 gated，
+	 * 先上电/释放 reset 的话 sensor 不会 ACK I2C。
+	 */
+	ret = clk_prepare_enable(s->mclk);
 	if (ret)
 		return ret;
-	ret = clk_prepare_enable(s->mclk);
+	usleep_range(1000, 1500);
+
+	ret = regulator_bulk_enable(ARRAY_SIZE(s->supplies), s->supplies);
 	if (ret) {
-		regulator_bulk_disable(ARRAY_SIZE(s->supplies), s->supplies);
+		clk_disable_unprepare(s->mclk);
 		return ret;
 	}
-	usleep_range(1000, 1500);
+	usleep_range(5000, 6000);
 	gpiod_set_value_cansleep(s->reset, 0);	/* out of reset */
 	usleep_range(10000, 12000);
 	return 0;
