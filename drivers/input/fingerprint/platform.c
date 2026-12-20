@@ -5,7 +5,7 @@
  */
 #include <linux/delay.h>
 #include <linux/workqueue.h>
-#include <linux/of_gpio.h>
+#include <linux/gpio/consumer.h>
 #include <linux/gpio.h>
 #include <linux/regulator/consumer.h>
 #include <linux/timer.h>
@@ -22,87 +22,60 @@
 
 int gf_parse_dts(struct gf_dev *gf_dev)
 {
+	struct device *dev = &gf_dev->spi->dev;
+
 #ifdef GF_PW_CTL
-	int rc = 0;
-       /*get pwr resource*/
-       gf_dev->pwr_gpio = of_get_named_gpio(gf_dev->spi->dev.of_node,"fp-gpio-pwr",0);
-       if (!gpio_is_valid(gf_dev->pwr_gpio)) {
-	       pr_info("PWR GPIO is invalid.\n");
-	       return -EPERM;
-       }
-       rc = gpio_request(gf_dev->pwr_gpio, "goodix_pwr");
-       if (rc) {
-	       dev_err(&gf_dev->spi->dev, "Failed to request PWR GPIO. rc = %d\n", rc);
-	       return -EPERM;
-       }
+	/* get pwr resource */
+	gf_dev->pwr_gpio = devm_gpiod_get_optional(dev, "fp-gpio-pwr",
+						  GPIOD_OUT_HIGH);
+	if (IS_ERR(gf_dev->pwr_gpio)) {
+		pr_info("PWR GPIO is invalid.\n");
+		return PTR_ERR(gf_dev->pwr_gpio);
+	}
 #endif
 
-	/*get reset resource*/
-	gf_dev->reset_gpio = of_get_named_gpio(gf_dev->spi->dev.of_node, "gooidx,gpio-reset", 0);
-	if (!gpio_is_valid(gf_dev->reset_gpio)) {
+	/* get reset resource */
+	gf_dev->reset_gpio = devm_gpiod_get(dev, "gooidx,gpio-reset",
+					     GPIOD_OUT_HIGH);
+	if (IS_ERR(gf_dev->reset_gpio)) {
 		pr_info("RESET GPIO is invalid.\n");
-		return -EPERM;
+		return PTR_ERR(gf_dev->reset_gpio);
 	}
 
-	/*get irq resourece*/
-	gf_dev->irq_gpio = of_get_named_gpio(gf_dev->spi->dev.of_node, "goodix,gpio-irq", 0);
-	pr_info("gf::irq_gpio:%d\n", gf_dev->irq_gpio);
-	if (!gpio_is_valid(gf_dev->irq_gpio)) {
+	/* get irq resource */
+	gf_dev->irq_gpio = devm_gpiod_get(dev, "goodix,gpio-irq", GPIOD_IN);
+	if (IS_ERR(gf_dev->irq_gpio)) {
 		pr_info("IRQ GPIO is invalid.\n");
-		return -EPERM;
+		return PTR_ERR(gf_dev->irq_gpio);
 	}
-
-#ifdef GF_PW_CTL
-	//power on
-	gpio_direction_output(gf_dev->pwr_gpio, 1);
-	pr_info("goodix output pwr_gpio 1.\n");
-#endif
 	return 0;
 }
 
 void gf_cleanup(struct gf_dev *gf_dev)
 {
+	/* GPIOs are devm-managed; nothing to free here. */
 	pr_info("[info] %s\n", __func__);
-	if (gpio_is_valid(gf_dev->irq_gpio)) {
-		gpio_free(gf_dev->irq_gpio);
-		pr_info("remove irq_gpio success\n");
-	}
-	if (gpio_is_valid(gf_dev->reset_gpio)) {
-		gpio_free(gf_dev->reset_gpio);
-		pr_info("remove reset_gpio success\n");
-	}
-#ifdef GF_PW_CTL
-	if (gpio_is_valid(gf_dev->pwr_gpio)) {
-		gpio_free(gf_dev->pwr_gpio);
-		pr_info("remove pwr_gpio success\n");
-	}
-#endif
 }
 
 int gf_power_on(struct gf_dev *gf_dev)
 {
-	int rc = 0;
 #ifdef GF_PW_CTL
-	if (gpio_is_valid(gf_dev->pwr_gpio)) {
-		gpio_set_value(gf_dev->pwr_gpio, 1);
-	}
+	if (gf_dev->pwr_gpio)
+		gpiod_set_value(gf_dev->pwr_gpio, 1);
 #endif
 	msleep(10);
 	pr_info("---- power on ok ----\n");
-
-	return rc;
+	return 0;
 }
 
 int gf_power_off(struct gf_dev *gf_dev)
 {
-	int rc = 0;
 #ifdef GF_PW_CTL
-	if (gpio_is_valid(gf_dev->pwr_gpio)) {
-		gpio_set_value(gf_dev->pwr_gpio, 1);
-	}
+	if (gf_dev->pwr_gpio)
+		gpiod_set_value(gf_dev->pwr_gpio, 1);
 #endif
 	pr_info("---- power off ----\n");
-	return rc;
+	return 0;
 }
 
 int gf_hw_reset(struct gf_dev *gf_dev, unsigned int delay_ms)
@@ -111,10 +84,9 @@ int gf_hw_reset(struct gf_dev *gf_dev, unsigned int delay_ms)
 		pr_info("Input buff is NULL.\n");
 		return -EPERM;
 	}
-	gpio_direction_output(gf_dev->reset_gpio, 0);
-	gpio_set_value(gf_dev->reset_gpio, 0);
+	gpiod_set_value(gf_dev->reset_gpio, 0);
 	mdelay(3);
-	gpio_set_value(gf_dev->reset_gpio, 1);
+	gpiod_set_value(gf_dev->reset_gpio, 1);
 	mdelay(delay_ms);
 	return 0;
 }
@@ -124,8 +96,6 @@ int gf_irq_num(struct gf_dev *gf_dev)
 	if (gf_dev == NULL) {
 		pr_info("Input buff is NULL.\n");
 		return -EPERM;
-	} else {
-		return gpio_to_irq(gf_dev->irq_gpio);
 	}
+	return gpiod_to_irq(gf_dev->irq_gpio);
 }
-

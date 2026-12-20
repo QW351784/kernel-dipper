@@ -237,10 +237,12 @@ static int ss_notch_fhd_ea8074_probe(struct mipi_dsi_device *dsi)
 	struct ss_notch_fhd_ea8074 *ctx;
 	int i, ret;
 
-	ctx = devm_kzalloc(dev, sizeof(*ctx), GFP_KERNEL);
-	if (!ctx)
-		return -ENOMEM;
-		
+	ctx = devm_drm_panel_alloc(dev, struct ss_notch_fhd_ea8074, panel,
+				   &ss_notch_fhd_ea8074_panel_funcs,
+				   DRM_MODE_CONNECTOR_DSI);
+	if (IS_ERR(ctx))
+		return dev_err_probe(dev, PTR_ERR(ctx), "Failed to allocate panel\n");
+
 	for (i = 0; i < ARRAY_SIZE(ctx->supplies); i++)
 		ctx->supplies[i].supply = regulator_names[i];
 	
@@ -270,8 +272,6 @@ static int ss_notch_fhd_ea8074_probe(struct mipi_dsi_device *dsi)
 	dsi->mode_flags = MIPI_DSI_MODE_VIDEO_BURST |
 			  MIPI_DSI_CLOCK_NON_CONTINUOUS | MIPI_DSI_MODE_LPM;
 
-	drm_panel_init(&ctx->panel, dev, &ss_notch_fhd_ea8074_panel_funcs,
-		       DRM_MODE_CONNECTOR_DSI);
 	ctx->panel.prepare_prev_first = true;
 
 	ret = drm_panel_of_backlight(&ctx->panel);

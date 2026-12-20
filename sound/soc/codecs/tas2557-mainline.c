@@ -17,7 +17,6 @@
 #include <linux/module.h>
 #include <linux/mutex.h>
 #include <linux/of.h>
-#include <linux/of_gpio.h>
 #include <linux/regmap.h>
 
 #include <sound/pcm.h>
@@ -1083,32 +1082,9 @@ static struct snd_soc_dai_driver tas2557_dai_driver = {
 
 static struct gpio_desc *tas2557_get_gpiod(struct device *dev,
 					   const char *con_id,
-					   const char *legacy_name,
 					   enum gpiod_flags flags)
 {
-	struct gpio_desc *desc;
-	int gpio;
-	int ret;
-
-	desc = devm_gpiod_get_optional(dev, con_id, flags);
-	if (!IS_ERR(desc) || PTR_ERR(desc) != -ENOENT)
-		return desc;
-
-	if (!dev->of_node)
-		return NULL;
-
-	gpio = of_get_named_gpio(dev->of_node, legacy_name, 0);
-	if (!gpio_is_valid(gpio))
-		return NULL;
-
-	ret = devm_gpio_request_one(dev, gpio,
-				    flags == GPIOD_IN ? GPIOF_IN : GPIOF_OUT_INIT_LOW,
-				    legacy_name);
-	if (ret)
-		return ERR_PTR(dev_err_probe(dev, ret, "failed to request %s\n",
-					     legacy_name));
-
-	return gpio_to_desc(gpio);
+	return devm_gpiod_get_optional(dev, con_id, flags);
 }
 
 static int tas2557_i2c_probe(struct i2c_client *client)
@@ -1137,13 +1113,11 @@ static int tas2557_i2c_probe(struct i2c_client *client)
 				     "failed to allocate regmap\n");
 
 	tas2557->reset_gpiod = tas2557_get_gpiod(dev, "ti,cdc-reset",
-						 "ti,cdc-reset-gpio",
 						 GPIOD_OUT_LOW);
 	if (IS_ERR(tas2557->reset_gpiod))
 		return PTR_ERR(tas2557->reset_gpiod);
 
-	tas2557->irq_gpiod = tas2557_get_gpiod(dev, "ti,irq", "ti,irq-gpio",
-					       GPIOD_IN);
+	tas2557->irq_gpiod = tas2557_get_gpiod(dev, "ti,irq", GPIOD_IN);
 	if (IS_ERR(tas2557->irq_gpiod))
 		return PTR_ERR(tas2557->irq_gpiod);
 

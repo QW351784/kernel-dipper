@@ -35,7 +35,7 @@
 #include <linux/irq.h>
 #include <linux/gpio.h>
 #include <linux/regulator/consumer.h>
-#include <linux/of_gpio.h>
+#include <linux/gpio/consumer.h>
 #include <linux/timer.h>
 #include <linux/notifier.h>
 #include <linux/fb.h>
@@ -575,22 +575,8 @@ static int gf_open(struct inode *inode, struct file *filp)
 
 	if (status == 0) {
 		if (status == 0) {
-			rc = gpio_request(gf_dev->reset_gpio, "goodix_reset");
-			if (rc) {
-				dev_err(&gf_dev->spi->dev, "Failed to request RESET GPIO. rc = %d\n", rc);
-				mutex_unlock(&device_list_lock);
-				return -EPERM;
-			}
-
-			gpio_direction_output(gf_dev->reset_gpio, 1);
-
-			rc = gpio_request(gf_dev->irq_gpio, "goodix_irq");
-			if (rc) {
-				dev_err(&gf_dev->spi->dev, "Failed to request IRQ GPIO. rc = %d\n", rc);
-				mutex_unlock(&device_list_lock);
-				return -EPERM;
-			}
-			gpio_direction_input(gf_dev->irq_gpio);
+			gpiod_direction_output(gf_dev->reset_gpio, 1);
+			gpiod_direction_input(gf_dev->irq_gpio);
 
 			rc = request_threaded_irq(gf_dev->irq, NULL, gf_irq,
 					IRQF_TRIGGER_RISING | IRQF_ONESHOT,
@@ -661,8 +647,6 @@ static int gf_release(struct inode *inode, struct file *filp)
 		/*power off the sensor*/
 		gf_dev->device_available = 0;
 		free_irq(gf_dev->irq, gf_dev);
-		gpio_free(gf_dev->irq_gpio);
-		gpio_free(gf_dev->reset_gpio);
 		gf_power_off(gf_dev);
 	}
 	mutex_unlock(&device_list_lock);
@@ -760,9 +744,9 @@ static int gf_probe(struct platform_device *pdev)
 #elif defined(USE_PLATFORM_BUS)
 	gf_dev->spi = pdev;
 #endif
-	gf_dev->irq_gpio = -EINVAL;
-	gf_dev->reset_gpio = -EINVAL;
-	gf_dev->pwr_gpio = -EINVAL;
+	gf_dev->irq_gpio = NULL;
+	gf_dev->reset_gpio = NULL;
+	gf_dev->pwr_gpio = NULL;
 	gf_dev->device_available = 0;
 	gf_dev->fb_black = 0;
 	gf_dev->wait_finger_down = false;

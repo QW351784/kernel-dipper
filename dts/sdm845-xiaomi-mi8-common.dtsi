@@ -398,9 +398,9 @@
 	 */
 	fingerprint_goodix {
 		compatible = "goodix,fingerprint";
-		gooidx,gpio-reset = <&tlmm 37 0x0>;
-		goodix,gpio-irq = <&tlmm 79 0x0>;
-		fp-gpio-pwr = <&tlmm 94 0>;
+		gooidx,gpio-reset-gpios = <&tlmm 37 0x0>;
+		goodix,gpio-irq-gpios = <&tlmm 79 0x0>;
+		fp-gpio-pwr-gpios = <&tlmm 94 0>;
 		vdd-supply = <&fp_vdd_vreg>;
 		status = "ok";
 	};
@@ -2120,11 +2120,11 @@
 		interrupt-parent = <&tlmm>;
 		interrupts = <129 IRQ_TYPE_EDGE_RISING>;
 
-		ssp-host-req = <&tlmm 129 GPIO_ACTIVE_HIGH>;
-		ssp-mcu-resp = <&tlmm 132 GPIO_ACTIVE_HIGH>;
-		ssp-mcu-req = <&tlmm 143 GPIO_ACTIVE_HIGH>;
-		gps,nstandby = <&tlmm 133 GPIO_ACTIVE_HIGH>;
-		gps,power_enable = <&pm8998_gpios 19 GPIO_ACTIVE_HIGH>;
+		ssp-host-req-gpios = <&tlmm 129 GPIO_ACTIVE_HIGH>;
+		ssp-mcu-resp-gpios = <&tlmm 132 GPIO_ACTIVE_HIGH>;
+		ssp-mcu-req-gpios = <&tlmm 143 GPIO_ACTIVE_HIGH>;
+		gps,nstandby-gpios = <&tlmm 133 GPIO_ACTIVE_HIGH>;
+		gps,power_enable-gpios = <&pm8998_gpios 19 GPIO_ACTIVE_HIGH>;
 
 		pinctrl-names = "gps_active", "gps_suspend";
 		pinctrl-0 = <&gps_active &gps_power &gps_clk>;

@@ -26,7 +26,7 @@
 #include <linux/circ_buf.h>
 #include <linux/interrupt.h>
 #include <linux/irq.h>
-#include <linux/of_gpio.h>
+#include <linux/gpio/consumer.h>
 #include <linux/poll.h>
 #include <linux/uaccess.h>
 
@@ -185,10 +185,10 @@ struct bcm_spi_priv  {
 	wait_queue_head_t poll_wait;		/* for poll */
 
 	/* GPIO pins */
-	int host_req;
-	int mcu_req;
-	int mcu_resp;
-	int nstandby;
+	struct gpio_desc *host_req;
+	struct gpio_desc *mcu_req;
+	struct gpio_desc *mcu_resp;
+	struct gpio_desc *nstandby;
 
 	/* IRQ and its control */
 	atomic_t irq_enabled;
@@ -239,7 +239,7 @@ static ssize_t bcm_4775_nstandby_show(struct device *dev,
 	struct spi_device *spi = to_spi_device(dev);
 	struct bcm_spi_priv *priv = (struct bcm_spi_priv *)spi_get_drvdata(spi);
 
-	value = gpio_get_value(priv->nstandby);
+	value = gpiod_get_value(priv->nstandby);
 	return snprintf(buf, 20, "%d\n", value);
 }
 
@@ -253,9 +253,9 @@ static ssize_t bcm_4775_nstandby_store(struct device *dev,
 	pr_err("[SSPBBD} bcm_4775_nstandby, buf is %s\n", buf);
 
 	if (!strncmp("0", buf, 1))
-		gpio_set_value(priv->nstandby, 0);
+		gpiod_set_value(priv->nstandby, 0);
 	else
-		gpio_set_value(priv->nstandby, 1);
+		gpiod_set_value(priv->nstandby, 1);
 	return count;
 }
 
@@ -602,23 +602,23 @@ static bool bcm477x_hello(struct bcm_spi_priv *priv)
 {
 	int count = 0, retries = 0;
 
-	gpio_set_value(priv->mcu_req, 1);
-	while (!gpio_get_value(priv->mcu_resp)) {
+	gpiod_set_value(priv->mcu_req, 1);
+	while (!gpiod_get_value(priv->mcu_resp)) {
 		if (count++ > 100) {
-			gpio_set_value(priv->mcu_req, 0);
+			gpiod_set_value(priv->mcu_req, 0);
 			return false;
 		}
 
 		msleep(20);
 
 		/*if awake, done */
-		if (gpio_get_value(priv->mcu_resp))
+		if (gpiod_get_value(priv->mcu_resp))
 			break;
 
 		if (count%20 == 0 && retries++ < 3) {
-			gpio_set_value(priv->mcu_req, 0);
+			gpiod_set_value(priv->mcu_req, 0);
 			msleep(20);
-			gpio_set_value(priv->mcu_req, 1);
+			gpiod_set_value(priv->mcu_req, 1);
 			msleep(20);
 		}
 	}
@@ -631,7 +631,7 @@ static bool bcm477x_hello(struct bcm_spi_priv *priv)
  */
 static void bcm477x_bye(struct bcm_spi_priv *priv)
 {
-	gpio_set_value(priv->mcu_req, 0);
+	gpiod_set_value(priv->mcu_req, 0);
 }
 
 
@@ -946,7 +946,7 @@ static void bcm_rxtx_work(struct work_struct *work)
 		size_t avail = 0;
 
 		/* Read first */
-		ret = gpio_get_value(priv->host_req);
+		ret = gpiod_get_value(priv->host_req);
 
 
 
@@ -1004,7 +1004,7 @@ static void bcm_rxtx_work(struct work_struct *work)
 
 		}
 
-	} while (gpio_get_value(priv->host_req) || CIRC_CNT(wr_circ->head,
+	} while (gpiod_get_value(priv->host_req) || CIRC_CNT(wr_circ->head,
 			wr_circ->tail, BCM_SPI_WRITE_BUF_SIZE));
 
 	bcm477x_bye(priv);
@@ -1037,7 +1037,7 @@ static irqreturn_t bcm_irq_handler(int irq, void *pdata)
 	struct bcm_spi_priv *priv =
 		(struct bcm_spi_priv *) pdata;
 
-	if (!gpio_get_value(priv->host_req))
+	if (!gpiod_get_value(priv->host_req))
 		return IRQ_HANDLED;
 	/* Disable irq */
 	spin_lock(&priv->irq_lock);
@@ -1171,7 +1171,8 @@ static void bcm_spi_shutdown(struct spi_device *spi)
 
 static int bcm_spi_probe(struct spi_device *spi)
 {
-	int host_req, mcu_req, mcu_resp, nstandby, gps_power = 0;
+	struct device *dev = &spi->dev;
+	struct gpio_desc *host_req, *mcu_req, *mcu_resp, *nstandby, *gps_power;
 	struct bcm_spi_priv *priv;
 	bool skip_sanity;
 	bool legacy_patch = false;
@@ -1188,11 +1189,11 @@ static int bcm_spi_probe(struct spi_device *spi)
 	}
 #endif
 
-	host_req = of_get_named_gpio(spi->dev.of_node, "ssp-host-req", 0);
-	mcu_req  = of_get_named_gpio(spi->dev.of_node, "ssp-mcu-req", 0);
-	mcu_resp = of_get_named_gpio(spi->dev.of_node, "ssp-mcu-resp", 0);
-	gps_power = of_get_named_gpio(spi->dev.of_node, "gps,power_enable", 0);
-	nstandby = of_get_named_gpio(spi->dev.of_node, "gps,nstandby", 0);
+	host_req = devm_gpiod_get(dev, "ssp-host-req", GPIOD_IN);
+	mcu_req  = devm_gpiod_get(dev, "ssp-mcu-req", GPIOD_OUT_LOW);
+	mcu_resp = devm_gpiod_get(dev, "ssp-mcu-resp", GPIOD_IN);
+	gps_power = devm_gpiod_get(dev, "gps,power_enable", GPIOD_OUT_HIGH);
+	nstandby = devm_gpiod_get(dev, "gps,nstandby", GPIOD_OUT_LOW);
 	skip_sanity = of_property_read_bool(spi->dev.of_node,
 										"ssp-skip-sanity");
 #ifdef CONFIG_SENSORS_BBD_LEGACY_PATCH
@@ -1200,63 +1201,16 @@ static int bcm_spi_probe(struct spi_device *spi)
 										 "ssp-legacy-patch");
 #endif
 
-	if (host_req < 0 ||
-		mcu_req < 0 ||
-		mcu_resp < 0 ||
-		gps_power < 0 ||
-		nstandby < 0) {
+	if (IS_ERR(host_req) || IS_ERR(mcu_req) || IS_ERR(mcu_resp) ||
+	    IS_ERR(gps_power) || IS_ERR(nstandby)) {
 		pr_err("[SSPBBD]: GPIO value not correct\n");
 		goto err_exit;
 	}
 
 	/* Check IRQ# */
-	spi->irq = gpio_to_irq(host_req);
+	spi->irq = gpiod_to_irq(host_req);
 	if (spi->irq < 0) {
-		pr_err("[SSPBBD]: irq=%d for host_req=%d not correct\n",
-			    spi->irq, host_req);
-		goto err_exit;
-	}
-
-	/* Config GPIO */
-	ret = gpio_request(mcu_req, "MCU REQ");
-	if (ret) {
-		pr_err("[SSPBBD]: failed to request MCU REQ, ret:%d", ret);
-		goto err_exit;
-	}
-	ret = gpio_direction_output(mcu_req, 0);
-	if (ret) {
-		pr_err("[SSPBBD]:set MCUREQ input mode,fail:%d", ret);
-		goto err_exit;
-	}
-	ret = gpio_request(mcu_resp, "MCU RESP");
-	if (ret) {
-		pr_err("[SSPBBD]: failed to request MCU RESP, ret:%d", ret);
-		goto err_exit;
-	}
-	ret = gpio_direction_input(mcu_resp);
-	if (ret) {
-		pr_err("SSPBBD MCU_RESP input mode fail:%d", ret);
-		goto err_exit;
-	}
-
-	ret = gpio_request(gps_power, "GPS POWER");
-	if (ret) {
-		pr_err("SSPBBD failed request GPS POWER :%d", ret);
-		goto err_exit;
-	}
-	ret = gpio_direction_output(gps_power, 1);
-	if (ret) {
-		pr_err("SSPBBD:set GPS POWER inputmode fail:%d", ret);
-		goto err_exit;
-	}
-	ret = gpio_request(nstandby, "GPS NSTANDBY");
-	if (ret) {
-		pr_err("SSPBBD request GPS NSTANDBY fail %d", ret);
-		goto err_exit;
-	}
-	ret = gpio_direction_output(nstandby, 0);
-	if (ret) {
-		pr_err("SSPBBD set GPS NSTANDBY as out mode fail %d", ret);
+		pr_err("[SSPBBD]: irq=%d for host_req not correct\n", spi->irq);
 		goto err_exit;
 	}
 
@@ -1413,9 +1367,9 @@ void bcm477x_debug_info(const char *buf)
 	int irq_enabled, irq_count;
 
 	if (g_bcm_gps) {
-		pin_ttyBCM = gpio_get_value(g_bcm_gps->host_req);
-		pin_MCU_REQ = gpio_get_value(g_bcm_gps->mcu_req);
-		pin_MCU_RESP = gpio_get_value(g_bcm_gps->mcu_resp);
+		pin_ttyBCM = gpiod_get_value(g_bcm_gps->host_req);
+		pin_MCU_REQ = gpiod_get_value(g_bcm_gps->mcu_req);
+		pin_MCU_RESP = gpiod_get_value(g_bcm_gps->mcu_resp);
 
 		irq_enabled = atomic_read(&g_bcm_gps->irq_enabled);
 		irq_count = 0;

@@ -7,6 +7,7 @@
 #define __GF_SPI_H
 
 #include <linux/types.h>
+#include <linux/gpio/consumer.h>
 #include <linux/notifier.h>
 /**********************************************************/
 enum FP_MODE{
@@ -126,9 +127,9 @@ struct gf_dev {
 	struct input_dev *input;
 	/* buffer is NULL unless this device is open (users > 0) */
 	unsigned users;
-	signed irq_gpio;
-	signed reset_gpio;
-	signed pwr_gpio;
+	struct gpio_desc *irq_gpio;
+	struct gpio_desc *reset_gpio;
+	struct gpio_desc *pwr_gpio;
 	int irq;
 	int irq_enabled;
 	int clk_enabled;
