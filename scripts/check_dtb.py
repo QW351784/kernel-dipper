@@ -339,6 +339,31 @@ def main():
     else:
         ck.ok(False, "usb dwc3 节点存在", "未找到")
 
+    # 9. 快充：i2c10 上的两颗 SMB1355/SMB1354 并联充电芯片
+    i2c10 = ck.find_path("/i2c@a88000")
+    ck.ok(i2c10 is not None and status(i2c10) == "okay",
+          "i2c10 status=okay (SMB1355 总线)",
+          i2c10["path"] if i2c10 else "未找到")
+    for addr, node in [(0x08, "charger@8"), (0x0c, "charger@c")]:
+        n = ck.expect_node(f"smb1355 {node}", path=f"/i2c@a88000/{node}",
+                           compat="qcom,smb1355")
+        if n:
+            ck.expect_value(u32s(n, "reg") == [addr],
+                            f"{node} I2C 地址 {addr:#x}", str(u32s(n, "reg")))
+            ck.expect_value(u32s(n, "qcom,parallel-mode") == [3],
+                            f"{node} qcom,parallel-mode=3 (USBMID-USBMID)",
+                            str(u32s(n, "qcom,parallel-mode")))
+            ck.expect_prop(n, "qcom,enable-ctm", non_empty=False)
+            ck.expect_prop(n, "monitored-battery")
+            ck.expect_value(u32s(n, "qcom,fcc-max-ua") == [1000000],
+                            f"{node} qcom,fcc-max-ua=1A (手动使能上限)",
+                            str(u32s(n, "qcom,fcc-max-ua")))
+    bat = ck.find_path("/battery")
+    ck.ok(bat is not None and
+          u32s(bat, "constant-charge-voltage-max-microvolt") == [4400000],
+          "battery constant-charge-voltage-max=4.4V（SMB1355 驱动读恒压上限）",
+          str(u32s(bat, "constant-charge-voltage-max-microvolt")) if bat else "未找到")
+
     print(f"\n结果: {ck.passed} 项通过, {ck.failed} 项失败")
     sys.exit(1 if ck.failed else 0)
 

@@ -128,6 +128,12 @@ jobs:
             printf '\nconfig BATTERY_PMI8998_FG\n\ttristate "Qualcomm PMI8998 PMIC fuel gauge driver"\n\tdepends on MFD_SPMI_PMIC\n\thelp\n\t  PMI8998 fuel gauge on Xiaomi Mi 8 (dipper).\n' >> kernel/drivers/power/supply/Kconfig
           grep -q "BATTERY_PMI8998_FG" kernel/drivers/power/supply/Makefile || \
             echo 'obj-$(CONFIG_BATTERY_PMI8998_FG) += pmi8998_fg.o' >> kernel/drivers/power/supply/Makefile
+          # 并联快充：SMB1355/SMB1354（i2c10 @0x08/@0x0c；默认关闭充电使能，见驱动注释）
+          cp -v drivers/power/supply/qcom-smb1355.c kernel/drivers/power/supply/
+          grep -q "config CHARGER_SMB1355" kernel/drivers/power/supply/Kconfig || \
+            printf '\nconfig CHARGER_SMB1355\n\ttristate "Qualcomm SMB1355/SMB1354 parallel charger"\n\tdepends on I2C\n\tdepends on POWER_SUPPLY\n\thelp\n\t  SMB1355/SMB1354 I2C parallel charger on Xiaomi Mi 8 (dipper).\n' >> kernel/drivers/power/supply/Kconfig
+          grep -q "CHARGER_SMB1355" kernel/drivers/power/supply/Makefile || \
+            echo 'obj-$(CONFIG_CHARGER_SMB1355) += qcom-smb1355.o' >> kernel/drivers/power/supply/Makefile
           # 传感器：BMP285 气压计（主线 bmp280 驱动只认 bmp280，BMP285 寄存器兼容，补一条 ID）
           python3 - <<'PY'
           p = 'kernel/drivers/iio/pressure/bmp280-i2c.c'
@@ -181,6 +187,7 @@ jobs:
             --enable MFD_SPMI_PMIC \
             --enable IIO \
             --enable BATTERY_PMI8998_FG \
+            --enable CHARGER_SMB1355 \
             --enable INV_MPU6050_I2C \
             --enable INV_MPU6050 \
             --enable IIO_BUFFER \
@@ -269,7 +276,7 @@ jobs:
           make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- olddefconfig
           echo "=== 关键配置确认 ==="
           grep -E "^(CONFIG_(LEDS_CLASS|LEDS_CLASS_MULTICOLOR|LEDS_QCOM_LPG|LEDS_QCOM_FLASH|INPUT_PM8941_PWRKEY|INPUT_QCOM_SPMI_HAPTICS|VIDEO_OV7251|VIDEO_AK7375|PWM|QCOM_PBS)=|# CONFIG_(LEDS_QCOM_LPG|INPUT_QCOM_SPMI_HAPTICS|VIDEO_OV7251|VIDEO_AK7375) is not set)" .config
-          grep -E "^(CONFIG_(CHARGER_QCOM_SMB2|BATTERY_PMI8998_FG|POWER_SUPPLY|MFD_SPMI_PMIC|IIO|TOUCHSCREEN_STMFTS|EROFS_FS|ANDROID_BINDERFS|ANDROID_BINDER_IPC|DM_VERITY|ATH10K|QCOM_Q6V5_MSS|QCOM_SMBB|LOCALVERSION|DRM_PANEL_SAMSUNG_EA8074|REGULATOR_QCOM_LABIBB|VIDEO_IMX363|SND_SOC_TAS2557|DMABUF_HEAPS|DMABUF_HEAPS_CMA|ION_COMPAT|INPUT_FINGERPRINT)=|# CONFIG_(DRM_PANEL_SAMSUNG_EA8074|REGULATOR_QCOM_LABIBB|VIDEO_IMX363) is not set)" .config
+          grep -E "^(CONFIG_(CHARGER_QCOM_SMB2|CHARGER_SMB1355|BATTERY_PMI8998_FG|POWER_SUPPLY|MFD_SPMI_PMIC|IIO|TOUCHSCREEN_STMFTS|EROFS_FS|ANDROID_BINDERFS|ANDROID_BINDER_IPC|DM_VERITY|ATH10K|QCOM_Q6V5_MSS|QCOM_SMBB|LOCALVERSION|DRM_PANEL_SAMSUNG_EA8074|REGULATOR_QCOM_LABIBB|VIDEO_IMX363|SND_SOC_TAS2557|DMABUF_HEAPS|DMABUF_HEAPS_CMA|ION_COMPAT|INPUT_FINGERPRINT)=|# CONFIG_(DRM_PANEL_SAMSUNG_EA8074|REGULATOR_QCOM_LABIBB|VIDEO_IMX363) is not set)" .config
           echo "=== 音频/蓝牙/WiFi 全链 ==="
           grep -E "^CONFIG_(SOUND|SND|SND_SOC|SND_SOC_SDM845|SND_SOC_QDSP6|SND_SOC_WCD934X|QCOM_APR|SLIMBUS|MFD_WCD934X|SOUNDWIRE|BT|BT_QCA|BT_HCIUART|BT_HCIUART_QCA|ATH10K|ATH10K_PCI|MAC80211|CFG80211)=" .config
           echo "=== 显示/存储/远程处理器 ==="
@@ -301,7 +308,7 @@ jobs:
           echo "=== Image 字节数 ==="
           stat -c %s arch/arm64/boot/Image
           echo "=== 驱动编译进 Image 的符号 ==="
-          for s in 'qcom,spmi-haptics' 'qcom,pm8941-resin' 'st,stmfts5' 'nxp,nxp-nci-i2c' 'sony,imx363' 'samsung,s5k3m3' 'samsung,s5k3t1' 'ovti,ov7251' 'asahi-kasei,ak7372' 'ti,tas2557' 'qcom,pmi8998-typec' 'qcom,pm8150b-vbus-reg'; do
+          for s in 'qcom,spmi-haptics' 'qcom,pm8941-resin' 'st,stmfts5' 'nxp,nxp-nci-i2c' 'sony,imx363' 'samsung,s5k3m3' 'samsung,s5k3t1' 'ovti,ov7251' 'asahi-kasei,ak7372' 'ti,tas2557' 'qcom,pmi8998-typec' 'qcom,pm8150b-vbus-reg' 'qcom,smb1355'; do
             printf '%-28s ' "$s"
             if strings arch/arm64/boot/Image 2>/dev/null | grep -qF "$s"; then echo "in Image"; else echo "MISSING"; fi
           done

@@ -419,6 +419,7 @@
 		charge-full-design-microamp-hours = <3400000>;
 		voltage-min-design-microvolt = <3400000>;
 		voltage-max-design-microvolt = <4400000>;
+		constant-charge-voltage-max-microvolt = <4400000>;
 	};
 
 	/*
@@ -2425,5 +2426,38 @@
 		pinctrl-names = "default", "sleep";
 		pinctrl-0 = <&nfc_default>;
 		pinctrl-1 = <&nfc_sleep>;
+	};
+};
+
+/*
+ * 快充：PMI8998 SMB2 之外的并联充电芯片 SMB1355/SMB1354。
+ * 官方 dipper-p0.dtsi 在 i2c10 上挂了 0x08 和 0x0c 两颗
+ * （smb1355.dtsi 中 qcom,smb1355 @0x1000 的两个实例，默认并联模式
+ * USBMID-USBMID、启用 CTM）。主线没有并联充电投票框架，驱动 probe
+ * 后默认保持充电关闭，避免绕过主充电器的恒压/截止/温控而过充。
+ * qcom,fcc-max-ua 只是给用户空间/后续协调层的单颗上限，不是自动开启。
+ */
+&i2c10 {
+	status = "okay";
+	clock-frequency = <100000>;
+
+	smb1355_0: charger@8 {
+		compatible = "qcom,smb1355";
+		reg = <0x08>;
+		monitored-battery = <&battery>;
+		qcom,parallel-mode = <3>;
+		qcom,enable-ctm;
+		qcom,die-temp-threshold-degc = <90>;
+		qcom,fcc-max-ua = <1000000>;
+	};
+
+	smb1355_1: charger@c {
+		compatible = "qcom,smb1355";
+		reg = <0x0c>;
+		monitored-battery = <&battery>;
+		qcom,parallel-mode = <3>;
+		qcom,enable-ctm;
+		qcom,die-temp-threshold-degc = <90>;
+		qcom,fcc-max-ua = <1000000>;
 	};
 };
