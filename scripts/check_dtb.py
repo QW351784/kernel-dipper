@@ -252,7 +252,7 @@ def main():
           ov_gpios[2] == 0 and "reset-gpios" not in ov["props"],
           "ov7251 enable-gpios=TLMM25 ACTIVE_HIGH 且无 reset-gpios",
           str(ov_gpios) if ov else "未找到")
-    ck.ok(ov is not None and "/cci_i2c1/" in ov["path"] and u32s(ov, "reg") == [0x60],
+    ck.ok(ov is not None and "/i2c-bus@1/" in ov["path"] and u32s(ov, "reg") == [0x60],
           "ov7251 挂在 CCI1 地址 0x60",
           f"{ov['path']} reg={u32s(ov, 'reg')}" if ov else "未找到")
     for compat, pin in [("sony,imx363", 119), ("samsung,s5k3m3", 43),
