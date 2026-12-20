@@ -87,6 +87,12 @@
 
 #define SMB1355_PL_USBIN_MODE(mode)		((mode) == 1 || (mode) == 2)
 
+static const struct regmap_config smb1355_regmap_config = {
+	.reg_bits = 16,
+	.val_bits = 8,
+	.max_register = 0x16ff,
+};
+
 struct smb1355_chip {
 	struct device *dev;
 	struct regmap *map;
@@ -568,11 +574,7 @@ static int smb1355_probe(struct i2c_client *client)
 	mutex_init(&chip->lock);
 	INIT_DELAYED_WORK(&chip->watchdog, smb1355_watchdog_work);
 
-	chip->map = devm_regmap_init_i2c(client, &(const struct regmap_config) {
-		.reg_bits = 16,
-		.val_bits = 8,
-		.max_register = 0x16ff,
-	});
+	chip->map = devm_regmap_init_i2c(client, &smb1355_regmap_config);
 	if (IS_ERR(chip->map))
 		return dev_err_probe(dev, PTR_ERR(chip->map),
 				     "failed to allocate regmap\n");
