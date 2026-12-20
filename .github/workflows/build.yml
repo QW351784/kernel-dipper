@@ -186,6 +186,12 @@ jobs:
             --enable QCOM_APCS_IPC \
             --enable SPMI_PMIC_ARB \
             --enable CHARGER_QCOM_SMB2 \
+            --enable TYPEC \
+            --enable TYPEC_TCPM \
+            --enable TYPEC_QCOM_PMIC \
+            --enable USB_DWC3_DUAL_ROLE \
+            --enable USB_ROLE_SWITCH \
+            --enable REGULATOR_QCOM_USB_VBUS \
             --enable POWER_SUPPLY \
             --enable MFD_SPMI_PMIC \
             --enable IIO \
@@ -285,6 +291,8 @@ jobs:
           grep -E "^CONFIG_(DRM|DRM_MSM|DRM_MSM_DSI|DRM_MSM_DPU|SCSI_UFS_QCOM|PHY_QCOM_QMP|QCOM_Q6V5_PAS|QCOM_Q6V5_MSS|VIDEO_QCOM_CAMSS|VIDEO_IMX363)=" .config
           echo "=== 基带链路 ==="
           grep -E "^CONFIG_(QCOM_Q6V5_MSS|QCOM_Q6V5_COMMON|QCOM_RPROC_COMMON|QCOM_IPA|RMNET|QCOM_QMI_HELPERS|QCOM_MDT_LOADER|QCOM_SCM|QCOM_SMEM|RPMSG_QCOM_SMD|QCOM_IOMMU|ARM_SMMU)=" .config
+          echo "=== USB Type-C / PD ==="
+          grep -E "^CONFIG_(TYPEC|TYPEC_TCPM|TYPEC_QCOM_PMIC|USB_DWC3|USB_DWC3_DUAL_ROLE|USB_ROLE_SWITCH|REGULATOR_QCOM_USB_VBUS)=" .config || true
 
       - name: Build Image
         run: |
@@ -308,7 +316,7 @@ jobs:
           echo "=== Image 字节数 ==="
           stat -c %s arch/arm64/boot/Image
           echo "=== 驱动编译进 Image 的符号 ==="
-          for s in 'qcom,spmi-haptics' 'qcom,pm8941-resin' 'st,stmfts5' 'nxp,nxp-nci-i2c' 'sony,imx363' 'samsung,s5k3m3' 'samsung,s5k3t1' 'ovti,ov7251' 'asahi-kasei,ak7372' 'ti,tas2557'; do
+          for s in 'qcom,spmi-haptics' 'qcom,pm8941-resin' 'st,stmfts5' 'nxp,nxp-nci-i2c' 'sony,imx363' 'samsung,s5k3m3' 'samsung,s5k3t1' 'ovti,ov7251' 'asahi-kasei,ak7372' 'ti,tas2557' 'qcom,pmi8998-typec' 'qcom,pm8150b-vbus-reg'; do
             printf '%-28s ' "$s"
             if strings arch/arm64/boot/Image 2>/dev/null | grep -qF "$s"; then echo "in Image"; else echo "MISSING"; fi
           done

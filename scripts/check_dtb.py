@@ -243,6 +243,48 @@ def main():
     ck.ok(ipa is not None and status(ipa) == "okay", "IPA 节点 status=okay",
           ipa["path"] if ipa else "未找到")
 
+    # 8. USB Type-C / PD：PMI8998 TCPM + VBUS regulator + dwc3 role-switch
+    n = ck.expect_node("pmi8998_typec", compat="qcom,pmi8998-typec")
+    if n:
+        ck.expect_value(len(u32s(n, "reg")) == 4, "typec reg 为两个地址 (0x1300, 0x1700)",
+                        str(u32s(n, "reg")))
+        ck.expect_prop(n, "vdd-vbus-supply")
+        ck.expect_prop(n, "vdd-pdphy-supply")
+        names = slist(n, "interrupt-names")
+        ck.expect_value("type-c-change" in names and len(names) == 8,
+                        "typec 中断 type-c-change + PDPHY 7 路", str(names))
+        conn = ck.find_path("/connector")
+        ck.ok(conn is not None and "usb-c-connector" in slist(conn, "compatible"),
+              "usb-c-connector 子节点存在",
+              conn["path"] if conn else "未找到")
+        if conn:
+            ck.ok(sval(conn, "power-role") == "dual" and sval(conn, "data-role") == "dual",
+                  "connector power-role/data-role = dual",
+                  f"{sval(conn, 'power-role')}/{sval(conn, 'data-role')}")
+            ck.ok(len(u32s(conn, "source-pdos")) >= 1 and len(u32s(conn, "sink-pdos")) >= 1,
+                  "connector source-pdos/sink-pdos 非空",
+                  f"{len(u32s(conn, 'source-pdos'))}/{len(u32s(conn, 'sink-pdos'))}")
+            ck.ok(len(u32s(conn, "sink-vdos")) >= 3, "connector sink-vdos 已配置",
+                  str(len(u32s(conn, "sink-vdos"))))
+            ck.ok(ck.find_path("/connector/ports/port@0/endpoint") is not None,
+                  "connector port@0 endpoint 存在")
+    n = ck.expect_node("pmi8998_vbus", compat="qcom,pm8150b-vbus-reg")
+    if n:
+        ck.expect_value(u32s(n, "regulator-min-microamp") == [500000] and
+                        u32s(n, "regulator-max-microamp") == [1500000],
+                        "vbus regulator 500mA..1.5A",
+                        f"{u32s(n, 'regulator-min-microamp')}..{u32s(n, 'regulator-max-microamp')}")
+    dwc3 = ck.find_path("/usb@a600000")
+    if dwc3 and "snps,dwc3" in slist(dwc3, "compatible"):
+        ck.expect_value(sval(dwc3, "dr_mode") == "otg", "usb_1_dwc3 dr_mode=otg",
+                        sval(dwc3, "dr_mode"))
+        ck.expect_prop(dwc3, "usb-role-switch", non_empty=False)
+        ck.expect_value(slist(dwc3, "phy-names") == ["usb2-phy"],
+                        "usb_1_dwc3 只用 usb2-phy (high-speed)",
+                        str(slist(dwc3, "phy-names")))
+    else:
+        ck.ok(False, "usb dwc3 节点存在", "未找到")
+
     print(f"\n结果: {ck.passed} 项通过, {ck.failed} 项失败")
     sys.exit(1 if ck.failed else 0)
 

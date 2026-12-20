@@ -40,6 +40,7 @@
 #include <dt-bindings/leds/common.h>
 #include <dt-bindings/gpio/gpio.h>
 #include <dt-bindings/input/linux-event-codes.h>
+#include <dt-bindings/usb/pd.h>
 #include <dt-bindings/pinctrl/qcom,pmic-gpio.h>
 #include <dt-bindings/regulator/qcom,rpmh-regulator.h>
 #include <dt-bindings/sound/qcom,q6afe.h>
@@ -1681,7 +1682,81 @@
 };
 
 &usb_1_dwc3 {
-	dr_mode = "peripheral";
+	/*
+	 * Type-C dual-role：USB 2.0 only（小米8 的 Type-C 口没有接 USB3 SS），
+	 * role switch 走 PMI8998 Type-C 控制器（qcom-pmic TCPM）。
+	 */
+	dr_mode = "otg";
+	maximum-speed = "high-speed";
+	phys = <&usb_1_hsphy>;
+	phy-names = "usb2-phy";
+	usb-role-switch;
+};
+
+&usb_1_dwc3_hs {
+	remote-endpoint = <&pmi8998_hs_in>;
+};
+
+&pmi8998_typec {
+	status = "okay";
+
+	vdd-pdphy-supply = <&vreg_s4a_1p8>;
+
+	connector {
+		compatible = "usb-c-connector";
+		label = "USB-C";
+		power-role = "dual";
+		data-role = "dual";
+		try-power-role = "sink";
+
+		op-sink-microwatt = <15000000>;
+
+		source-pdos = <PDO_FIXED(5000, 1500,
+					 PDO_FIXED_DUAL_ROLE |
+					 PDO_FIXED_USB_COMM |
+					 PDO_FIXED_DATA_SWAP)>;
+
+		sink-pdos = <PDO_FIXED(5000, 3000,
+				       PDO_FIXED_DUAL_ROLE |
+				       PDO_FIXED_USB_COMM |
+				       PDO_FIXED_DATA_SWAP)>;
+
+		/*
+		 * PD3.0 Discover Identity response used by partners that
+		 * request identity after SNK_READY.
+		 */
+		sink-vdos-v1 = <
+			VDO_IDH(0, 1, IDH_PTYPE_PERIPH, 0, 0, 0, 0x1d6b)
+			VDO_CERT(0)
+			VDO_PRODUCT(0xff45, 0x0100)
+		>;
+		sink-vdos = <
+			VDO_IDH(0, 1, IDH_PTYPE_PERIPH, 0,
+				IDH_PTYPE_NOT_DFP, 0, 0x1d6b)
+			VDO_CERT(0)
+			VDO_PRODUCT(0xff45, 0x0100)
+			VDO_UFP(UFP_VDO_VER1_2, DEV_USB2_CAPABLE,
+				UFP_RECEPTACLE, 0, 0, 0, 0, 0)
+		>;
+
+		ports {
+			#address-cells = <1>;
+			#size-cells = <0>;
+
+			port@0 {
+				reg = <0>;
+				pmi8998_hs_in: endpoint {
+					remote-endpoint = <&usb_1_dwc3_hs>;
+				};
+			};
+		};
+	};
+};
+
+&pmi8998_vbus {
+	regulator-min-microamp = <500000>;
+	regulator-max-microamp = <1500000>;
+	status = "okay";
 };
 
 // REVIEW(Krey): Taken from 5.12.8 port

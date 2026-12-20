@@ -15,3 +15,12 @@ Xiaomi Mi8 (dipper / SDM845) 的 mainline 7.3.10 编译仓库。
 - `patches/0003-dt-bindings-input-touchscreen-st-stmfts-Introduce-FTS5.patch`：对应的 dt-bindings 更新。
 - `dts/`：WCD9340 MBHC 阈值；小米8 mic bias 走线（AMIC1<-BIAS4 / AMIC3<-BIAS1）+ ADC1..3 MCLK；触摸改 `st,stmfts5`；NFC 改 `nxp,pn553` 并补 pinctrl。
 - `scripts/check_dtb.py`：直接解析 DTB 二进制校验关键节点（不再用 grep 标签名，避免误报）。
+
+## 补齐项（第二轮）
+
+- `patches/0004-usb-typec-qcom-pmic-dispatch-port-backend-via-resource-table.patch`、
+  `patches/0005-usb-typec-qcom-pmic-add-PMI8998-port-handler.patch`：移植 taygoth/dipper-mainline-port 的 PMI8998 USB Type-C TCPM 支持（主线 7.3.10 的 qcom-pmic-typec 只有 PM8150B/PMI632）。补丁 0004 把 port probe 改成资源表分发，0005 新增 `qcom_pmic_typec_port_pmi8998.c`；PD PHY 复用 PM8150B（0x1700 寄存器块一致）。
+- `dts/pmi8998.dtsi`：新增 `pmi8998_vbus`（0x1100）与 `pmi8998_typec`（0x1300 + 0x1700）节点，默认 disabled。
+- `dts/sdm845-xiaomi-mi8-common.dtsi`：启用 `pmi8998_typec`/`pmi8998_vbus`，加 `usb-c-connector`（dual power/data role、source/sink PDO、sink-vdos 身份），`usb_1_dwc3` 改 `dr_mode = "otg"` + `usb-role-switch`，只保留 USB2 HS PHY。
+- `drivers/media/i2c/imx363.c`：按 taygoth 在小米8 真机上的发现，`imx363_power_on()` 改为先开 MCLK 再上电/释放 reset（原顺序在小米8 上 sensor 不 ACK I2C，读 chip-id 报 -ENXIO）。
+- 配置：`TYPEC`、`TYPEC_TCPM`、`TYPEC_QCOM_PMIC`、`USB_DWC3_DUAL_ROLE`、`USB_ROLE_SWITCH`、`REGULATOR_QCOM_USB_VBUS` 编进 Image。
