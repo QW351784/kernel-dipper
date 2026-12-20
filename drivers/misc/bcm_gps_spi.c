@@ -27,6 +27,7 @@
 #include <linux/interrupt.h>
 #include <linux/irq.h>
 #include <linux/gpio/consumer.h>
+#include <linux/of.h>
 #include <linux/poll.h>
 #include <linux/uaccess.h>
 
