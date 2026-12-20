@@ -2182,9 +2182,11 @@
 };
 
 /*
- * 副摄/前摄：Mi8 原厂接线（LineageOS dipper-camera-sensor-mtp.dtsi）
- *   副摄 S5K3M3  CCI1 0x10  CSIPHY1  MCLK3 gpio16  reset gpio28  vana gpio79  vdig gpio92
- *   前摄 S5K3T1  CCI1 0x2d  CSIPHY2  MCLK2 gpio15  reset gpio104 vana gpio29  vdig pm8998 gpio9
+ * 摄像头链路按官方 dipper-p0-camera-sensor-mtp.dtsi（board 55）：
+ *   主摄 IMX363 CCI0 0x10 CSIPHY0 MCLK0 gpio13 reset gpio119
+ *   前摄 S5K3T1 CCI0 0x2d CSIPHY2 MCLK2 gpio15 reset gpio104 vana gpio80 vdig pm8998 gpio9
+ *   副摄 S5K3M3 CCI1 0x10 CSIPHY1 MCLK3 gpio16 reset gpio43  vana gpio121 vdig gpio39
+ *   红外 OV7251 CCI1 0x60 CSIPHY1(与副摄共用，靠 TLMM36 切换) MCLK1 gpio14
  */
 &cci_i2c1 {
 	status = "okay";
@@ -2229,37 +2231,6 @@
 		status = "okay";
 	};
 
-	camera@2d {
-		compatible = "samsung,s5k3t1";
-		reg = <0x2d>;
-
-		reset-gpios = <&tlmm 104 GPIO_ACTIVE_LOW>;
-		pinctrl-names = "default";
-		pinctrl-0 = <&cam2_default &cam_pwr_default>;
-
-		clocks = <&clock_camcc CAM_CC_MCLK2_CLK>;
-		clock-names = "xvclk";
-		assigned-clocks = <&clock_camcc CAM_CC_MCLK2_CLK>;
-		assigned-clock-rates = <24000000>;
-
-		vddio-supply = <&cam_iovdd>;
-		vdda-supply = <&cam2_avdd>;
-		vddd-supply = <&cam2_dvdd>;
-
-		orientation = <1>;
-		rotation = <90>;
-		status = "okay";
-
-		port {
-			s5k3t1_ep: endpoint {
-				clock-lanes = <1>;
-				data-lanes = <1 2 3 4>;
-				link-frequencies = /bits/ 64 <282000000>;
-				remote-endpoint = <&csiphy2_ep>;
-			};
-		};
-	};
-
 	/*
 	 * IR 人脸摄像头 OV7251，board 55/p0 与 taygoth 实机一致：
 	 * CCI1、7-bit 地址 0x60、MCLK1、enable-gpios TLMM25。
@@ -2289,7 +2260,8 @@
 		port {
 			ov7251_ep: endpoint {
 				clock-lanes = <1>;
-				data-lanes = <1>;
+				/* 绑定示例与 taygoth 实机均为 0-based 单 lane 0 */
+				data-lanes = <0>;
 				link-frequencies = /bits/ 64 <240000000>;
 				remote-endpoint = <&csiphy3_ep>;
 			};
@@ -2305,6 +2277,37 @@
 		vdd-supply = <&actuator_rear_reg>;
 		vio-supply = <&cam_iovdd>;
 		status = "okay";
+	};
+
+	camera@2d {
+		compatible = "samsung,s5k3t1";
+		reg = <0x2d>;
+
+		reset-gpios = <&tlmm 104 GPIO_ACTIVE_LOW>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&cam2_default &cam_pwr_default>;
+
+		clocks = <&clock_camcc CAM_CC_MCLK2_CLK>;
+		clock-names = "xvclk";
+		assigned-clocks = <&clock_camcc CAM_CC_MCLK2_CLK>;
+		assigned-clock-rates = <24000000>;
+
+		vddio-supply = <&cam_iovdd>;
+		vdda-supply = <&cam2_avdd>;
+		vddd-supply = <&cam2_dvdd>;
+
+		orientation = <1>;
+		rotation = <90>;
+		status = "okay";
+
+		port {
+			s5k3t1_ep: endpoint {
+				clock-lanes = <1>;
+				data-lanes = <1 2 3 4>;
+				link-frequencies = /bits/ 64 <282000000>;
+				remote-endpoint = <&csiphy2_ep>;
+			};
+		};
 	};
 
 	camera@10 {

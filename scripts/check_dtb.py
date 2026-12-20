@@ -255,6 +255,18 @@ def main():
     ck.ok(ov is not None and "/i2c-bus@1/" in ov["path"] and u32s(ov, "reg") == [0x60],
           "ov7251 挂在 CCI1 地址 0x60",
           f"{ov['path']} reg={u32s(ov, 'reg')}" if ov else "未找到")
+    ov_ep = ck.find_path("/soc@0/cci@ac4a000/i2c-bus@1/camera@60/port/endpoint")
+    ck.ok(ov_ep is not None and u32s(ov_ep, "data-lanes") == [0],
+          "ov7251 sensor endpoint data-lanes=[0]",
+          str(u32s(ov_ep, "data-lanes")) if ov_ep else "未找到")
+    for compat, bus, addr in [("sony,imx363", 0, 0x10),
+                              ("samsung,s5k3t1", 0, 0x2d),
+                              ("samsung,s5k3m3", 1, 0x10)]:
+        n = ck.find_compat(compat)
+        ck.ok(n is not None and f"/i2c-bus@{bus}/" in n["path"] and
+              u32s(n, "reg") == [addr],
+              f"{compat} 挂在 CCI{bus} 地址 {addr:#x}",
+              f"{n['path']} reg={u32s(n, 'reg')}" if n else "未找到")
     for compat, pin in [("sony,imx363", 119), ("samsung,s5k3m3", 43),
                         ("samsung,s5k3t1", 104)]:
         n = ck.find_compat(compat)
