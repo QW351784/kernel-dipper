@@ -134,6 +134,12 @@ jobs:
             printf '\nconfig CHARGER_SMB1355\n\ttristate "Qualcomm SMB1355/SMB1354 parallel charger"\n\tdepends on I2C\n\tdepends on POWER_SUPPLY\n\thelp\n\t  SMB1355/SMB1354 I2C parallel charger on Xiaomi Mi 8 (dipper).\n' >> kernel/drivers/power/supply/Kconfig
           grep -q "CHARGER_SMB1355" kernel/drivers/power/supply/Makefile || \
             echo 'obj-$(CONFIG_CHARGER_SMB1355) += qcom-smb1355.o' >> kernel/drivers/power/supply/Makefile
+          # 闪光灯：LM3644（i2c10 @0x63，LED class 手电筒；官方下游驱动寄存器表）
+          cp -v drivers/leds/flash/leds-lm3644.c kernel/drivers/leds/flash/
+          grep -q "config LEDS_LM3644" kernel/drivers/leds/flash/Kconfig || \
+            printf '\nconfig LEDS_LM3644\n\ttristate "Texas Instruments LM3644 LED flash controller"\n\tdepends on I2C\n\tdepends on LEDS_CLASS\n\thelp\n\t  LM3644 dual-channel LED flash controller, torch LED on Xiaomi Mi 8 (dipper).\n' >> kernel/drivers/leds/flash/Kconfig
+          grep -q "LEDS_LM3644" kernel/drivers/leds/flash/Makefile || \
+            echo 'obj-$(CONFIG_LEDS_LM3644) += leds-lm3644.o' >> kernel/drivers/leds/flash/Makefile
           # 传感器：BMP285 气压计（主线 bmp280 驱动只认 bmp280，BMP285 寄存器兼容，补一条 ID）
           python3 - <<'PY'
           p = 'kernel/drivers/iio/pressure/bmp280-i2c.c'
@@ -259,6 +265,7 @@ jobs:
             --enable BACKLIGHT_CLASS_DEVICE \
             --enable BACKLIGHT_QCOM_WLED \
             --enable LEDS_CLASS_FLASH \
+            --enable LEDS_LM3644 \
             --enable LEDS_QCOM_FLASH \
             --enable LEDS_CLASS \
             --enable LEDS_CLASS_MULTICOLOR \
@@ -275,7 +282,7 @@ jobs:
             --set-str LOCALVERSION "-MI8-7310"
           make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- olddefconfig
           echo "=== 关键配置确认 ==="
-          grep -E "^(CONFIG_(LEDS_CLASS|LEDS_CLASS_MULTICOLOR|LEDS_QCOM_LPG|LEDS_QCOM_FLASH|INPUT_PM8941_PWRKEY|INPUT_QCOM_SPMI_HAPTICS|VIDEO_OV7251|VIDEO_AK7375|PWM|QCOM_PBS)=|# CONFIG_(LEDS_QCOM_LPG|INPUT_QCOM_SPMI_HAPTICS|VIDEO_OV7251|VIDEO_AK7375) is not set)" .config
+          grep -E "^(CONFIG_(LEDS_CLASS|LEDS_CLASS_MULTICOLOR|LEDS_CLASS_FLASH|LEDS_LM3644|LEDS_QCOM_LPG|LEDS_QCOM_FLASH|INPUT_PM8941_PWRKEY|INPUT_QCOM_SPMI_HAPTICS|VIDEO_OV7251|VIDEO_AK7375|PWM|QCOM_PBS)=|# CONFIG_(LEDS_QCOM_LPG|INPUT_QCOM_SPMI_HAPTICS|VIDEO_OV7251|VIDEO_AK7375) is not set)" .config
           grep -E "^(CONFIG_(CHARGER_QCOM_SMB2|CHARGER_SMB1355|BATTERY_PMI8998_FG|POWER_SUPPLY|MFD_SPMI_PMIC|IIO|TOUCHSCREEN_STMFTS|EROFS_FS|ANDROID_BINDERFS|ANDROID_BINDER_IPC|DM_VERITY|ATH10K|QCOM_Q6V5_MSS|QCOM_SMBB|LOCALVERSION|DRM_PANEL_SAMSUNG_EA8074|REGULATOR_QCOM_LABIBB|VIDEO_IMX363|SND_SOC_TAS2557|DMABUF_HEAPS|DMABUF_HEAPS_CMA|ION_COMPAT|INPUT_FINGERPRINT)=|# CONFIG_(DRM_PANEL_SAMSUNG_EA8074|REGULATOR_QCOM_LABIBB|VIDEO_IMX363) is not set)" .config
           echo "=== 音频/蓝牙/WiFi 全链 ==="
           grep -E "^CONFIG_(SOUND|SND|SND_SOC|SND_SOC_SDM845|SND_SOC_QDSP6|SND_SOC_WCD934X|QCOM_APR|SLIMBUS|MFD_WCD934X|SOUNDWIRE|BT|BT_QCA|BT_HCIUART|BT_HCIUART_QCA|ATH10K|ATH10K_PCI|MAC80211|CFG80211)=" .config
@@ -308,7 +315,7 @@ jobs:
           echo "=== Image 字节数 ==="
           stat -c %s arch/arm64/boot/Image
           echo "=== 驱动编译进 Image 的符号 ==="
-          for s in 'qcom,spmi-haptics' 'qcom,pm8941-resin' 'st,stmfts5' 'nxp,nxp-nci-i2c' 'sony,imx363' 'samsung,s5k3m3' 'samsung,s5k3t1' 'ovti,ov7251' 'asahi-kasei,ak7372' 'ti,tas2557' 'qcom,pmi8998-typec' 'qcom,pm8150b-vbus-reg' 'qcom,smb1355'; do
+          for s in 'qcom,spmi-haptics' 'qcom,pm8941-resin' 'st,stmfts5' 'nxp,nxp-nci-i2c' 'sony,imx363' 'samsung,s5k3m3' 'samsung,s5k3t1' 'ovti,ov7251' 'asahi-kasei,ak7372' 'ti,tas2557' 'qcom,pmi8998-typec' 'qcom,pm8150b-vbus-reg' 'qcom,smb1355' 'ti,lm3644'; do
             printf '%-28s ' "$s"
             if strings arch/arm64/boot/Image 2>/dev/null | grep -qF "$s"; then echo "in Image"; else echo "MISSING"; fi
           done

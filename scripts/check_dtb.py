@@ -384,6 +384,28 @@ def main():
           "battery constant-charge-voltage-max=4.4V（SMB1355 驱动读恒压上限）",
           str(u32s(bat, "constant-charge-voltage-max-microvolt")) if bat else "未找到")
 
+    # 10. 闪光灯：i2c10 @0x63 的 TI LM3644（手电筒 LED class）
+    lm = ck.expect_node("lm3644 led@63", path="/i2c@a88000/led@63",
+                        compat="ti,lm3644")
+    if lm:
+        ck.expect_value(u32s(lm, "reg") == [0x63],
+                        "lm3644 I2C 地址 0x63", str(u32s(lm, "reg")))
+        for prop, pin in [("hwen-gpios", 93), ("torch-gpios", 96),
+                          ("tx-gpios", 135)]:
+            g = u32s(lm, prop)
+            ck.ok(len(g) == 3 and g[1] == pin,
+                  f"lm3644 {prop}=TLMM{pin} ACTIVE_HIGH",
+                  str(g))
+        ck.expect_value(slist(lm, "pinctrl-names") == ["default", "sleep"],
+                        "lm3644 pinctrl-names = default/sleep",
+                        str(slist(lm, "pinctrl-names")))
+        ck.expect_prop(lm, "pinctrl-0")
+        ck.expect_prop(lm, "pinctrl-1")
+    ck.ok(ck.find_path("/lm3644-default-state") is not None and
+          ck.find_path("/lm3644-sleep-state") is not None,
+          "lm3644 pinctrl state 节点存在",
+          "lm3644-default-state / lm3644-sleep-state")
+
     print(f"\n结果: {ck.passed} 项通过, {ck.failed} 项失败")
     sys.exit(1 if ck.failed else 0)
 

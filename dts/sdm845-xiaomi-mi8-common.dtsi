@@ -1717,6 +1717,21 @@
 		bias-disable;
 	};
 
+	/* 闪光灯 LM3644：HWEN=gpio93, TORCH=gpio96, TX=gpio135（取自官方 p0 pinctrl） */
+	lm3644_default: lm3644-default-state {
+		pins = "gpio93", "gpio96", "gpio135";
+		function = "gpio";
+		drive-strength = <8>;
+		bias-disable;
+	};
+
+	lm3644_sleep: lm3644-sleep-state {
+		pins = "gpio93", "gpio96", "gpio135";
+		function = "gpio";
+		drive-strength = <2>;
+		bias-disable;
+	};
+
 	/* NFC PN553：IRQ=gpio63, VEN=gpio128, FIRM=gpio88（取自下游 dipper DTS） */
 	nfc_default: nfc-default-state {
 		enable-pins {
@@ -2455,5 +2470,18 @@
 		qcom,enable-ctm;
 		qcom,die-temp-threshold-degc = <90>;
 		qcom,fcc-max-ua = <1000000>;
+	};
+
+	/* 闪光灯/手电筒 LM3644（官方 i2c10 @0x63，p0 board id 55） */
+	lm3644: led@63 {
+		compatible = "ti,lm3644";
+		reg = <0x63>;
+		hwen-gpios = <&tlmm 93 GPIO_ACTIVE_HIGH>;
+		torch-gpios = <&tlmm 96 GPIO_ACTIVE_HIGH>;
+		tx-gpios = <&tlmm 135 GPIO_ACTIVE_HIGH>;
+		pinctrl-names = "default", "sleep";
+		pinctrl-0 = <&lm3644_default>;
+		pinctrl-1 = <&lm3644_sleep>;
+		status = "okay";
 	};
 };
