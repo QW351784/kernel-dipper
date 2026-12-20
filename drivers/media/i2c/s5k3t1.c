@@ -1280,7 +1280,12 @@ out:
 	return ret;
 }
 
-/* Stock power-up (sensor_lib_t power_setting_array): RESET low 1ms, VANA 5ms, RESET high 5ms, MCLK 24MHz 2ms */
+/*
+ * MCLK 必须先于供电和 reset 释放稳定（与 imx363/s5k3m3 相同）：
+ * dipper 的 cam_cc_mclk2 在 clk_prepare_enable() 前一直 gated，传感器没有
+ * 外部时钟时上电不会正确完成内部复位，后续 I2C 可能不 ACK。
+ * 顺序：拉低复位 -> 开 MCLK -> 上电 -> 释放复位。
+ */
 static int sns_power_on(struct device *dev)
 {
 	struct sns *s = to_sns(dev_get_drvdata(dev));
@@ -1289,10 +1294,15 @@ static int sns_power_on(struct device *dev)
 	gpiod_set_value_cansleep(s->reset_gpio, 1);
 	usleep_range(1000, 1500);
 
+	ret = clk_prepare_enable(s->mclk);
+	if (ret)
+		return ret;
+	usleep_range(1000, 1500);
+
 	if (s->vddio) {
 		ret = regulator_enable(s->vddio);
 		if (ret)
-			return ret;
+			goto off_clk;
 	}
 	if (s->vddd) {
 		ret = regulator_enable(s->vddd);
@@ -1304,23 +1314,18 @@ static int sns_power_on(struct device *dev)
 		goto off_vddd;
 	usleep_range(5000, 6000);
 
-	ret = clk_prepare_enable(s->mclk);
-	if (ret)
-		goto off_vdda;
-	usleep_range(2000, 3000);
-
 	gpiod_set_value_cansleep(s->reset_gpio, 0);
 	usleep_range(8000, 10000);
 	return 0;
 
-off_vdda:
-	regulator_disable(s->vdda);
 off_vddd:
 	if (s->vddd)
 		regulator_disable(s->vddd);
 off_vddio:
 	if (s->vddio)
 		regulator_disable(s->vddio);
+off_clk:
+	clk_disable_unprepare(s->mclk);
 	return ret;
 }
 

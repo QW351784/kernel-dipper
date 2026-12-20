@@ -1,0 +1,33 @@
+--- a/drivers/remoteproc/qcom_q6v5_mss.c
++++ b/drivers/remoteproc/qcom_q6v5_mss.c
+@@ -28,6 +28,7 @@
+ #include <linux/soc/qcom/mdt_loader.h>
+ #include <linux/iopoll.h>
+ #include <linux/slab.h>
++#include <linux/namei.h>
+ 
+ #include "remoteproc_internal.h"
+ #include "qcom_common.h"
+@@ -2075,6 +2076,22 @@
+ 	const char *mba_image;
+ 	int ret;
+ 
++	/* MI8: /vendor 挂载晚于内置驱动 probe，轮询等固件就绪（最多 30s） */
++	/* mi8_vendor_wait */
++	{
++		struct path mi8_path;
++		int mi8_i;
++
++		for (mi8_i = 0; mi8_i < 60; mi8_i++) {
++			if (kern_path("/vendor/firmware_mnt/image/modem.mdt",
++				      LOOKUP_FOLLOW, &mi8_path) == 0) {
++				path_put(&mi8_path);
++				break;
++			}
++			msleep(500);
++		}
++	}
++
+ 	desc = of_device_get_match_data(&pdev->dev);
+ 	if (!desc)
+ 		return -EINVAL;
