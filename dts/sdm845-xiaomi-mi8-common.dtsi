@@ -40,6 +40,7 @@
 #include <dt-bindings/leds/common.h>
 #include <dt-bindings/gpio/gpio.h>
 #include <dt-bindings/input/linux-event-codes.h>
+#include <dt-bindings/media/video-interfaces.h>
 #include <dt-bindings/usb/pd.h>
 #include <dt-bindings/pinctrl/qcom,pmic-gpio.h>
 #include <dt-bindings/regulator/qcom,rpmh-regulator.h>
@@ -238,48 +239,87 @@
 	};
 
 	/*
-	 * 后摄供电：官方 dipper 用 cam0_avdd(2.8V, tlmm40 使能) / cam0_dvdd(1.2V) / cam_iovdd(1.8V)。
-	 * imx363 主线驱动 devm_regulator_bulk_get 强制要 vana + vdig 两路，缺了 probe 直接失败。
+	 * 摄像头供电按官方 dipper-p0-camera-sensor-mtp.dtsi（board-id 55 / MP v2.1）
+	 * 和 taygoth 在 Mi8 实机跑通的配置建模：
+	 *   公共 VIO   camera_viodd_ldo  TLMM75 2.8V
+	 *   公共 VDIG  camera_vdig_ldo   TLMM99 1.35V（LDO 输入 BOB）
+	 *   后摄主摄   VANA = L22 + TLMM12(1.8V,常开) + TLMM40(2.8V)
+	 *              VDIG = PM8998 GPIO11 + TLMM99
+	 *   后摄副摄   VANA = BOB + TLMM121；VDIG = TLMM39 + TLMM99；
+	 *              VIO  = TLMM36 + TLMM75
+	 *   前摄       VANA = BOB + TLMM80；VDIG = PM8998 GPIO9 + TLMM99
+	 *   IR 摄像头  VANA = BOB + TLMM44；VDIG = TLMM22 1.5V；VDDIO = TLMM75
+	 * 固定稳压器用 vin-supply 串起来，传感器驱动使能自己那路时，上游
+	 * 共享 LDO 和另一路使能脚也会一起打开。
 	 */
+	camera_vdig_ldo: camera-vdig-ldo-regulator {
+		compatible = "regulator-fixed";
+		regulator-name = "camera_vdig_ldo";
+		regulator-min-microvolt = <1350000>;
+		regulator-max-microvolt = <1350000>;
+		gpio = <&tlmm 99 GPIO_ACTIVE_HIGH>;
+		enable-active-high;
+		startup-delay-us = <1000>;
+		vin-supply = <&vreg_bob>;
+	};
+
+	cam_iovdd: cam-iovdd-regulator {
+		compatible = "regulator-fixed";
+		regulator-name = "camera_viodd_ldo";
+		regulator-min-microvolt = <2800000>;
+		regulator-max-microvolt = <2800000>;
+		gpio = <&tlmm 75 GPIO_ACTIVE_HIGH>;
+		enable-active-high;
+		startup-delay-us = <1000>;
+		vin-supply = <&vreg_bob>;
+	};
+
+	cam0_vana_1p8: cam0-vana-1p8-regulator {
+		compatible = "regulator-fixed";
+		regulator-name = "cam0_vana_1p8";
+		regulator-min-microvolt = <1800000>;
+		regulator-max-microvolt = <1800000>;
+		gpio = <&tlmm 12 GPIO_ACTIVE_HIGH>;
+		enable-active-high;
+		startup-delay-us = <1000>;
+		regulator-boot-on;
+		regulator-always-on;
+		vin-supply = <&vph_pwr>;
+	};
+
 	cam0_avdd: cam0-avdd-regulator {
 		compatible = "regulator-fixed";
 		regulator-name = "cam0_avdd";
-		regulator-min-microvolt = <2800000>;
-		regulator-max-microvolt = <2800000>;
+		regulator-min-microvolt = <2864000>;
+		regulator-max-microvolt = <2864000>;
 		gpio = <&tlmm 40 GPIO_ACTIVE_HIGH>;
 		enable-active-high;
 		startup-delay-us = <1000>;
-		vin-supply = <&vph_pwr>;
+		vin-supply = <&vreg_l22a_2p85>;
 	};
 
 	cam0_dvdd: cam0-dvdd-regulator {
 		compatible = "regulator-fixed";
 		regulator-name = "cam0_dvdd";
-		regulator-min-microvolt = <1200000>;
-		regulator-max-microvolt = <1200000>;
-		regulator-boot-on;
-		vin-supply = <&vph_pwr>;
+		regulator-min-microvolt = <1350000>;
+		regulator-max-microvolt = <1350000>;
+		gpio = <&pm8998_gpios 11 GPIO_ACTIVE_HIGH>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&cam_dvdd0_en>;
+		enable-active-high;
+		startup-delay-us = <1000>;
+		vin-supply = <&camera_vdig_ldo>;
 	};
 
-	cam_iovdd: cam-iovdd-regulator {
-		compatible = "regulator-fixed";
-		regulator-name = "cam_iovdd";
-		regulator-min-microvolt = <1800000>;
-		regulator-max-microvolt = <1800000>;
-		regulator-boot-on;
-		vin-supply = <&vph_pwr>;
-	};
-
-	/* 副摄 S5K3M3：原厂 cam_vana=BOB / cam_vdig=1.35V(GPIO92) / cam_vio=1.8V */
 	cam1_avdd: cam1-avdd-regulator {
 		compatible = "regulator-fixed";
 		regulator-name = "cam1_avdd";
 		regulator-min-microvolt = <2800000>;
 		regulator-max-microvolt = <2800000>;
-		gpio = <&tlmm 79 GPIO_ACTIVE_HIGH>;
+		gpio = <&tlmm 121 GPIO_ACTIVE_HIGH>;
 		enable-active-high;
 		startup-delay-us = <1000>;
-		vin-supply = <&vph_pwr>;
+		vin-supply = <&vreg_bob>;
 	};
 
 	cam1_dvdd: cam1-dvdd-regulator {
@@ -287,22 +327,32 @@
 		regulator-name = "cam1_dvdd";
 		regulator-min-microvolt = <1350000>;
 		regulator-max-microvolt = <1350000>;
-		gpio = <&tlmm 92 GPIO_ACTIVE_HIGH>;
+		gpio = <&tlmm 39 GPIO_ACTIVE_HIGH>;
 		enable-active-high;
 		startup-delay-us = <1000>;
-		vin-supply = <&vph_pwr>;
+		vin-supply = <&camera_vdig_ldo>;
 	};
 
-	/* 前摄 S5K3T1：原厂 cam_vana=BOB / cam_vdig=1.35V(PM8998 GPIO9) / cam_vio=1.8V */
+	cam1_vio: cam1-vio-regulator {
+		compatible = "regulator-fixed";
+		regulator-name = "cam1_vio";
+		regulator-min-microvolt = <2800000>;
+		regulator-max-microvolt = <2800000>;
+		gpio = <&tlmm 36 GPIO_ACTIVE_HIGH>;
+		enable-active-high;
+		startup-delay-us = <1000>;
+		vin-supply = <&cam_iovdd>;
+	};
+
 	cam2_avdd: cam2-avdd-regulator {
 		compatible = "regulator-fixed";
 		regulator-name = "cam2_avdd";
 		regulator-min-microvolt = <2800000>;
 		regulator-max-microvolt = <2800000>;
-		gpio = <&tlmm 29 GPIO_ACTIVE_HIGH>;
+		gpio = <&tlmm 80 GPIO_ACTIVE_HIGH>;
 		enable-active-high;
 		startup-delay-us = <1000>;
-		vin-supply = <&vph_pwr>;
+		vin-supply = <&vreg_bob>;
 	};
 
 	cam2_dvdd: cam2-dvdd-regulator {
@@ -311,20 +361,19 @@
 		regulator-min-microvolt = <1350000>;
 		regulator-max-microvolt = <1350000>;
 		gpio = <&pm8998_gpios 9 GPIO_ACTIVE_HIGH>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&cam_dvdd2_en>;
 		enable-active-high;
 		startup-delay-us = <1000>;
-		vin-supply = <&vph_pwr>;
+		vin-supply = <&camera_vdig_ldo>;
 	};
 
-	/* IR 摄像头 OV7251：VANA 3.3V(PM8998 BOB, GPIO91 使能) /
-	 * VDIG 1.5V(GPIO99) / VDDIO 1.8V。原厂 camera_ir_ldo 就是 GPIO99。
-	 */
 	ir_vana: ir-vana-regulator {
 		compatible = "regulator-fixed";
 		regulator-name = "ir_vana";
-		regulator-min-microvolt = <3300000>;
-		regulator-max-microvolt = <3300000>;
-		gpio = <&tlmm 91 GPIO_ACTIVE_HIGH>;
+		regulator-min-microvolt = <2800000>;
+		regulator-max-microvolt = <2800000>;
+		gpio = <&tlmm 44 GPIO_ACTIVE_HIGH>;
 		enable-active-high;
 		startup-delay-us = <1000>;
 		vin-supply = <&vreg_bob>;
@@ -335,10 +384,10 @@
 		regulator-name = "camera_ir_ldo";
 		regulator-min-microvolt = <1500000>;
 		regulator-max-microvolt = <1500000>;
-		gpio = <&tlmm 99 GPIO_ACTIVE_HIGH>;
+		gpio = <&tlmm 22 GPIO_ACTIVE_HIGH>;
 		enable-active-high;
 		startup-delay-us = <1000>;
-		vin-supply = <&vph_pwr>;
+		vin-supply = <&vreg_s4a_1p8>;
 	};
 
 	/* 后摄/副摄 VCM 供电：TLMM26 / TLMM21，2.8V */
@@ -1226,6 +1275,27 @@
 		input-disable;
 		bias-disable;
 	};
+
+	/* 主摄 VDIG 使能（PM8998 GPIO11）与前摄 VDIG 使能（PM8998 GPIO9） */
+	cam_dvdd0_en: cam-dvdd0-en-state {
+		pins = "gpio11";
+		function = "normal";
+		output-enable;
+		input-disable;
+		bias-disable;
+		qcom,drive-strength = <PMIC_GPIO_STRENGTH_HIGH>;
+		power-source = <0>;
+	};
+
+	cam_dvdd2_en: cam-dvdd2-en-state {
+		pins = "gpio9";
+		function = "normal";
+		output-enable;
+		input-disable;
+		bias-disable;
+		qcom,drive-strength = <PMIC_GPIO_STRENGTH_HIGH>;
+		power-source = <0>;
+	};
 };
 
 // REVIEW(Krey): Taken from beryllium, unsure if it's correct
@@ -1457,16 +1527,81 @@
 		};
 	};
 
-	cam0_default: cam0-default-state {
-		rst {
+	cam_pwr_default: cam-pwr-default-state {
+		vdig0 {
+			pins = "gpio99";
+			function = "gpio";
+			drive-strength = <2>;
+			bias-disable;
+		};
+
+		vio {
+			pins = "gpio75";
+			function = "gpio";
+			drive-strength = <2>;
+			bias-disable;
+		};
+
+		vana0_1p8 {
+			pins = "gpio12";
+			function = "gpio";
+			drive-strength = <2>;
+			bias-disable;
+		};
+
+		vana0 {
+			pins = "gpio40";
+			function = "gpio";
+			drive-strength = <2>;
+			bias-disable;
+		};
+
+		vana1 {
+			pins = "gpio121";
+			function = "gpio";
+			drive-strength = <2>;
+			bias-disable;
+		};
+
+		vdig1 {
+			pins = "gpio39";
+			function = "gpio";
+			drive-strength = <2>;
+			bias-disable;
+		};
+
+		vio1_sel {
+			pins = "gpio36";
+			function = "gpio";
+			drive-strength = <2>;
+			bias-disable;
+		};
+
+		vana2 {
 			pins = "gpio80";
 			function = "gpio";
 			drive-strength = <2>;
 			bias-disable;
 		};
 
-		avdd {
-			pins = "gpio40";
+		vanair {
+			pins = "gpio44";
+			function = "gpio";
+			drive-strength = <2>;
+			bias-disable;
+		};
+
+		vdigir {
+			pins = "gpio22";
+			function = "gpio";
+			drive-strength = <2>;
+			bias-disable;
+		};
+	};
+
+	cam0_default: cam0-default-state {
+		rst {
+			pins = "gpio119";
 			function = "gpio";
 			drive-strength = <2>;
 			bias-disable;
@@ -1482,21 +1617,7 @@
 
 	cam1_default: cam1-default-state {
 		rst {
-			pins = "gpio28";
-			function = "gpio";
-			drive-strength = <2>;
-			bias-disable;
-		};
-
-		avdd {
-			pins = "gpio79";
-			function = "gpio";
-			drive-strength = <2>;
-			bias-disable;
-		};
-
-		dvdd {
-			pins = "gpio92";
+			pins = "gpio43";
 			function = "gpio";
 			drive-strength = <2>;
 			bias-disable;
@@ -1518,13 +1639,6 @@
 			bias-disable;
 		};
 
-		avdd {
-			pins = "gpio29";
-			function = "gpio";
-			drive-strength = <2>;
-			bias-disable;
-		};
-
 		mclk2 {
 			pins = "gpio15";
 			function = "cam_mclk";
@@ -1534,7 +1648,7 @@
 	};
 
 	cam_ir_default: cam-ir-default-state {
-		rst {
+		en {
 			pins = "gpio25";
 			function = "gpio";
 			drive-strength = <2>;
@@ -2031,6 +2145,7 @@
 			csiphy0_ep: endpoint {
 				clock-lanes = <7>;
 				data-lanes = <0 1 2 3>;
+				bus-type = <MEDIA_BUS_TYPE_CSI2_DPHY>;
 				remote-endpoint = <&imx363_ep>;
 			};
 		};
@@ -2039,6 +2154,7 @@
 			csiphy1_ep: endpoint {
 				clock-lanes = <7>;
 				data-lanes = <0 1 2 3>;
+				bus-type = <MEDIA_BUS_TYPE_CSI2_DPHY>;
 				remote-endpoint = <&s5k3m3_ep>;
 			};
 		};
@@ -2047,6 +2163,7 @@
 			csiphy2_ep: endpoint {
 				clock-lanes = <7>;
 				data-lanes = <0 1 2 3>;
+				bus-type = <MEDIA_BUS_TYPE_CSI2_DPHY>;
 				remote-endpoint = <&s5k3t1_ep>;
 			};
 		};
@@ -2055,7 +2172,9 @@
 			reg = <3>;
 			csiphy3_ep: endpoint {
 				clock-lanes = <7>;
-				data-lanes = <1>;
+				/* 单 lane 用 PHY 的物理 D0 通道 */
+				data-lanes = <0>;
+				bus-type = <MEDIA_BUS_TYPE_CSI2_DPHY>;
 				remote-endpoint = <&ov7251_ep>;
 			};
 		};
@@ -2074,16 +2193,16 @@
 		compatible = "samsung,s5k3m3";
 		reg = <0x10>;
 
-		reset-gpios = <&tlmm 28 GPIO_ACTIVE_HIGH>;
+		reset-gpios = <&tlmm 43 GPIO_ACTIVE_HIGH>;
 		pinctrl-names = "default";
-		pinctrl-0 = <&cam1_default>;
+		pinctrl-0 = <&cam1_default &cam_pwr_default>;
 
 		clocks = <&clock_camcc CAM_CC_MCLK3_CLK>;
 		clock-names = "xvclk";
 		assigned-clocks = <&clock_camcc CAM_CC_MCLK3_CLK>;
 		assigned-clock-rates = <19200000>;
 
-		vddio-supply = <&cam_iovdd>;
+		vddio-supply = <&cam1_vio>;
 		vdda-supply = <&cam1_avdd>;
 		vddd-supply = <&cam1_dvdd>;
 
@@ -2116,7 +2235,7 @@
 
 		reset-gpios = <&tlmm 104 GPIO_ACTIVE_LOW>;
 		pinctrl-names = "default";
-		pinctrl-0 = <&cam2_default>;
+		pinctrl-0 = <&cam2_default &cam_pwr_default>;
 
 		clocks = <&clock_camcc CAM_CC_MCLK2_CLK>;
 		clock-names = "xvclk";
@@ -2140,21 +2259,19 @@
 			};
 		};
 	};
-};
 
-&cci_i2c0 {
 	/*
-	 * IR 人脸摄像头 OV7251，CCI master 0，MCLK1，reset TLMM25。
-	 * 原厂 `qcom,cam-sensor@3` 只给 CCI/CSI 序号，实际 I2C 地址是
-	 * 0x20（OV7251 SID 选择脚接低；EEPROM 在 0x60）。
+	 * IR 人脸摄像头 OV7251，board 55/p0 与 taygoth 实机一致：
+	 * CCI1、7-bit 地址 0x60、MCLK1、enable-gpios TLMM25。
 	 */
-	camera@20 {
+	camera@60 {
 		compatible = "ovti,ov7251";
-		reg = <0x20>;
+		reg = <0x60>;
 
-		reset-gpios = <&tlmm 25 GPIO_ACTIVE_LOW>;
+		/* 主线 ov7251 驱动认的是 enable-gpios（XSHUTDOWN，高有效），不是 reset-gpios */
+		enable-gpios = <&tlmm 25 GPIO_ACTIVE_HIGH>;
 		pinctrl-names = "default";
-		pinctrl-0 = <&cam_ir_default>;
+		pinctrl-0 = <&cam_ir_default &cam_pwr_default>;
 
 		clocks = <&clock_camcc CAM_CC_MCLK1_CLK>;
 		clock-names = "xclk";
@@ -2178,7 +2295,9 @@
 			};
 		};
 	};
+};
 
+&cci_i2c0 {
 	/* 相机 VCM：AK7372，CCI0 0x0c */
 	lens@c {
 		compatible = "asahi-kasei,ak7372";
@@ -2192,9 +2311,9 @@
 		compatible = "sony,imx363";
 		reg = <0x10>;
 
-		reset-gpios = <&tlmm 80 GPIO_ACTIVE_HIGH>;
+		reset-gpios = <&tlmm 119 GPIO_ACTIVE_HIGH>;
 		pinctrl-names = "default";
-		pinctrl-0 = <&cam0_default>;
+		pinctrl-0 = <&cam0_default &cam_pwr_default>;
 
 		clocks = <&clock_camcc CAM_CC_MCLK0_CLK>;
 		clock-names = "xvclk";

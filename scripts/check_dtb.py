@@ -237,6 +237,43 @@ def main():
           camss["path"] if camss else "未找到")
     ports = [n for n in nodes if "/camss@acb3000/ports/port@" in n["path"]]
     ck.ok(len(ports) >= 4, "camss ports 数 >= 4 (csiphy0..3)", str(len(ports)))
+    for i in range(4):
+        ep = ck.find_path(f"/camss@acb3000/ports/port@{i}/endpoint")
+        ck.ok(ep is not None and u32s(ep, "bus-type") == [4],
+              f"csiphy{i} endpoint bus-type=4 (CSI2 D-PHY)",
+              str(u32s(ep, "bus-type")) if ep else "未找到")
+    ep3 = ck.find_path("/camss@acb3000/ports/port@3/endpoint")
+    ck.ok(ep3 is not None and u32s(ep3, "data-lanes") == [0],
+          "csiphy3 data-lanes=[0]（OV7251 物理 D0）",
+          str(u32s(ep3, "data-lanes")) if ep3 else "未找到")
+    ov = ck.find_compat("ovti,ov7251")
+    ov_gpios = u32s(ov, "enable-gpios") if ov else []
+    ck.ok(ov is not None and len(ov_gpios) == 3 and ov_gpios[1] == 25 and
+          ov_gpios[2] == 0 and "reset-gpios" not in ov["props"],
+          "ov7251 enable-gpios=TLMM25 ACTIVE_HIGH 且无 reset-gpios",
+          str(ov_gpios) if ov else "未找到")
+    ck.ok(ov is not None and "/cci_i2c1/" in ov["path"] and u32s(ov, "reg") == [0x60],
+          "ov7251 挂在 CCI1 地址 0x60",
+          f"{ov['path']} reg={u32s(ov, 'reg')}" if ov else "未找到")
+    for compat, pin in [("sony,imx363", 119), ("samsung,s5k3m3", 43),
+                        ("samsung,s5k3t1", 104)]:
+        n = ck.find_compat(compat)
+        rst = u32s(n, "reset-gpios") if n else []
+        ck.ok(n is not None and len(rst) == 3 and rst[1] == pin,
+              f"{compat} reset-gpios=TLMM{pin}", str(rst) if n else "未找到")
+    # p0 / board 55 摄像头供电引脚
+    for node_name, pin in [
+        ("camera-vdig-ldo-regulator", 99), ("cam-iovdd-regulator", 75),
+        ("cam0-avdd-regulator", 40), ("cam0-dvdd-regulator", 11),
+        ("cam0-vana-1p8-regulator", 12), ("cam1-avdd-regulator", 121),
+        ("cam1-dvdd-regulator", 39), ("cam1-vio-regulator", 36),
+        ("cam2-avdd-regulator", 80), ("cam2-dvdd-regulator", 9),
+        ("ir-vana-regulator", 44), ("camera-ir-ldo-regulator", 22),
+    ]:
+        n = ck.expect_node(node_name, path="/" + node_name)
+        if n:
+            g = u32s(n, "gpio")
+            ck.ok(len(g) == 3 and g[1] == pin, f"{node_name} gpio={pin}", str(g))
     tas = ck.find_compat("ti,tas2557")
     ck.ok(tas is not None, "TAS2557 外放节点存在",
           tas["path"] if tas else "未找到")
