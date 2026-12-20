@@ -1182,17 +1182,20 @@
 &i2c14 {
 	status = "okay";
 
-	/* Mi 8 uses ST FTS V521 at 0x49 (vendor tree: qupv3_se14_i2c / fts@49).
-	 * mainline binding is st,stmfts. stmfts issues STMFTS_SYSTEM_RESET in software,
-	 * so the reset line is held high by ts-reset-hog in &tlmm instead of a reset-gpios.
+	/* Mi 8 uses ST FingerTip FTS5 ("st,fts" downstream) at 0x49.
+	 * 主线 7.3.10 的 stmfts 只认 FTS4，FTS5 支持用 sdm845-mainline 的补丁补齐后
+	 * 这里写 "st,stmfts5"（FTS4 协议在这颗芯片上会 -110 超时）。
 	 */
 	touchscreen@49 {
-		compatible = "st,stmfts";
+		compatible = "st,stmfts5";
 		reg = <0x49>;
 		interrupt-parent = <&tlmm>;
 		interrupts = <31 8>;	/* IRQ_TYPE_LEVEL_LOW */
+		reset-gpios = <&tlmm 32 GPIO_ACTIVE_LOW>;
 		vdd-supply = <&disp_vddio_vreg>;
 		avdd-supply = <&vreg_l28a_3p3>;
+		touchscreen-size-x = <1080>;
+		touchscreen-size-y = <2248>;
 	};
 };
 
@@ -1453,14 +1456,6 @@
 		};
 	};
 
-	/* Touch panel reset (GPIO32) must stay de-asserted-high; stmfts does not model it */
-	ts-reset-hog {
-		gpio-hog;
-		gpios = <32 GPIO_ACTIVE_HIGH>;
-		output-high;
-		line-name = "ts-reset";
-	};
-
 	cam0_default: cam0-default-state {
 		rst {
 			pins = "gpio80";
@@ -1609,6 +1604,39 @@
 	// 	bias-disable;
 	// 	output-low;
 	// };
+
+	/* NFC PN553：IRQ=gpio63, VEN=gpio128, FIRM=gpio88（取自下游 dipper DTS） */
+	nfc_default: nfc-default-state {
+		enable-pins {
+			pins = "gpio128", "gpio88";
+			function = "gpio";
+			drive-strength = <2>;
+			bias-pull-up;
+		};
+
+		int-pins {
+			pins = "gpio63";
+			function = "gpio";
+			drive-strength = <2>;
+			bias-pull-up;
+		};
+	};
+
+	nfc_sleep: nfc-sleep-state {
+		enable-pins {
+			pins = "gpio128", "gpio88";
+			function = "gpio";
+			drive-strength = <2>;
+			bias-disable;
+		};
+
+		int-pins {
+			pins = "gpio63";
+			function = "gpio";
+			drive-strength = <2>;
+			bias-pull-up;
+		};
+	};
 };
 
 &uart6 {
@@ -1735,6 +1763,12 @@
 	qcom,micbias2-microvolt = <1800000>;
 	qcom,micbias3-microvolt = <2700000>;
 	qcom,micbias4-microvolt = <2700000>;
+
+	/* WCD9340 MBHC 耳机按键电压阈值（sdm845-mainline MR!158） */
+	qcom,mbhc-headset-vthreshold-microvolt = <1700000>;
+	qcom,mbhc-headphone-vthreshold-microvolt = <50000>;
+	qcom,mbhc-buttons-vthreshold-microvolt = <112000 220000 437000 600000
+						  600000 600000 600000 600000>;
 };
 
 /* 音频卡片：参照同厂 beryllium（POCO F1）的 qcom,sdm845-sndcard。
@@ -1749,9 +1783,16 @@
 	model = "Xiaomi Mi 8";
 	audio-routing =
 		"RX_BIAS", "MCLK",
-		"AMIC1", "MIC BIAS1",
+		"ADC1", "MCLK",
+		"ADC2", "MCLK",
+		"ADC3", "MCLK",
+		/* 小米8 的 mic bias 走线与 beryllium 不同（下游 tavil 卡）：
+		 * AMIC1<-BIAS4（主麦）、AMIC2<-BIAS2（耳机麦）、AMIC3<-BIAS1（底麦）。
+		 * ADC 也要挂 MCLK，否则纯录音（无 SLIMBUS 播放）时录到全 0。
+		 */
+		"AMIC1", "MIC BIAS4",
 		"AMIC2", "MIC BIAS2",
-		"AMIC3", "MIC BIAS3",
+		"AMIC3", "MIC BIAS1",
 		/* 外放走 TAS2557（Speaker Amp OUT）；耳机/听筒仍走 WCD9340 */
 		"Left Spk", "Speaker Amp OUT";
 
@@ -2171,7 +2212,7 @@
 	clock-frequency = <400000>;
 
 	nfc: nxp-nci@28 {
-		compatible = "nxp,nxp-nci-i2c";
+		compatible = "nxp,pn553", "nxp,nxp-nci-i2c";
 		reg = <0x28>;
 
 		interrupt-parent = <&tlmm>;
@@ -2179,5 +2220,9 @@
 
 		enable-gpios = <&tlmm 128 GPIO_ACTIVE_HIGH>;
 		firmware-gpios = <&tlmm 88 GPIO_ACTIVE_HIGH>;
+
+		pinctrl-names = "default", "sleep";
+		pinctrl-0 = <&nfc_default>;
+		pinctrl-1 = <&nfc_sleep>;
 	};
 };

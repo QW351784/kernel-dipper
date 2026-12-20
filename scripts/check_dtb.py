@@ -1,0 +1,251 @@
+#!/usr/bin/env python3
+"""校验小米8 (dipper) 7.3.10 内核 DTB 里的关键驱动节点。
+
+用法: python3 scripts/check_dtb.py arch/arm64/boot/dts/qcom/sdm845-xiaomi-mi8-dipper.dtb
+
+背景：以前在反编译出来的 DTS 文本里 grep 标签名（如 spmi_haptics、
+pm8941_resin、mss-pil）永远查不到——DTB 里只有节点名和 compatible 字符串，
+label 不会进 DTB。这个脚本直接解析 DTB 二进制，按节点路径/compatible/属性
+逐项断言，避免再出现“节点明明在、报告却写 0”的误判。
+"""
+import struct
+import sys
+
+FDT_MAGIC = 0xD00DFEED
+FDT_BEGIN_NODE = 0x1
+FDT_END_NODE = 0x2
+FDT_PROP = 0x3
+FDT_NOP = 0x4
+FDT_END = 0x9
+
+
+def parse_fdt(path):
+    data = open(path, "rb").read()
+    (magic, totalsize, off_struct, off_strings, off_rsv, version,
+     last_comp, bootcpu, size_strings, size_struct) = struct.unpack(
+        ">10I", data[:40])
+    if magic != FDT_MAGIC:
+        raise SystemExit(f"{path}: bad FDT magic {magic:#x}")
+
+    strings = data[off_strings:off_strings + size_strings]
+    pos = off_struct
+    end = off_struct + size_struct
+    stack = []
+    nodes = []
+    cur = None
+
+    while pos < end:
+        tok, = struct.unpack(">I", data[pos:pos + 4])
+        pos += 4
+        if tok == FDT_BEGIN_NODE:
+            nul = data.index(b"\0", pos)
+            name = data[pos:nul].decode("utf-8", "replace")
+            pos = (nul + 4) & ~3
+            parent = stack[-1]["path"] if stack else ""
+            node = {"path": parent + "/" + name, "props": {}}
+            nodes.append(node)
+            stack.append(node)
+            cur = node
+        elif tok == FDT_END_NODE:
+            if stack:
+                stack.pop()
+            cur = stack[-1] if stack else None
+        elif tok == FDT_PROP:
+            plen, nameoff = struct.unpack(">II", data[pos:pos + 8])
+            pos += 8
+            snul = strings.index(b"\0", nameoff)
+            pname = strings[nameoff:snul].decode("utf-8", "replace")
+            val = data[pos:pos + plen]
+            pos = (pos + plen + 3) & ~3
+            if cur is not None:
+                cur["props"][pname] = val
+        elif tok == FDT_NOP:
+            continue
+        elif tok == FDT_END:
+            break
+    return nodes
+
+
+def sval(node, prop):
+    """字符串属性 -> str；字符串列表属性用 \0 分隔，取第一个非空串。"""
+    v = node["props"].get(prop)
+    if v is None:
+        return None
+    return v.rstrip(b"\0").split(b"\0")[0].decode("utf-8", "replace")
+
+
+def slist(node, prop):
+    v = node["props"].get(prop)
+    if v is None:
+        return []
+    return [x.decode("utf-8", "replace") for x in v.rstrip(b"\0").split(b"\0") if x]
+
+
+def u32s(node, prop):
+    v = node["props"].get(prop)
+    if v is None:
+        return []
+    n = len(v) // 4
+    return list(struct.unpack(">%dI" % n, v[:n * 4]))
+
+
+def status(node):
+    return sval(node, "status") or "okay"
+
+
+class Checker:
+    def __init__(self, nodes):
+        self.nodes = nodes
+        self.failed = 0
+        self.passed = 0
+
+    def find_path(self, suffix):
+        hits = [n for n in self.nodes if n["path"].endswith(suffix)]
+        return hits[-1] if hits else None
+
+    def find_compat(self, compat):
+        hits = [n for n in self.nodes if compat in slist(n, "compatible")]
+        return hits[-1] if hits else None
+
+    def ok(self, cond, label, detail=""):
+        mark = "PASS" if cond else "FAIL"
+        if cond:
+            self.passed += 1
+        else:
+            self.failed += 1
+        print(f"[{mark}] {label}" + (f" -- {detail}" if detail else ""))
+
+    def expect_node(self, label, path=None, compat=None, want_okay=True):
+        node = None
+        if path:
+            node = self.find_path(path)
+        if node is None and compat:
+            node = self.find_compat(compat)
+        self.ok(node is not None, label + " 节点存在",
+                node["path"] if node else "未找到")
+        if node is not None and want_okay:
+            self.ok(status(node) == "okay", label + " status=okay",
+                    status(node))
+        return node
+
+    def expect_prop(self, node, prop, non_empty=True, label=None):
+        label = label or prop
+        if node is None:
+            self.ok(False, label + " 属性存在", "节点不存在")
+            return None
+        self.ok(prop in node["props"] and (not non_empty or len(node["props"][prop]) > 0),
+                label + " 属性存在", repr(sval(node, prop)) if prop in node["props"] else "缺失")
+        return node["props"].get(prop)
+
+    def expect_value(self, cond, label, detail=""):
+        self.ok(cond, label, detail)
+
+
+def main():
+    if len(sys.argv) != 2:
+        raise SystemExit(__doc__)
+    nodes = parse_fdt(sys.argv[1])
+    ck = Checker(nodes)
+
+    root = nodes[0]
+    ck.ok("Dipper" in (sval(root, "model") or ""), "model 是小米8 (Dipper)",
+          sval(root, "model"))
+    ck.ok("xiaomi,dipper" in slist(root, "compatible"), "compatible 含 xiaomi,dipper",
+          ",".join(slist(root, "compatible")))
+
+    # 1. 震动：PMI8998 SPMI haptics
+    n = ck.expect_node("haptics", compat="qcom,spmi-haptics")
+    if n:
+        ck.expect_value(u32s(n, "qcom,wave-play-rate-us") == [4878],
+                        "haptics wave-play-rate-us=4878",
+                        str(u32s(n, "qcom,wave-play-rate-us")))
+
+    # 2. PM8941 resin（音量下键）
+    n = ck.expect_node("resin", path="/pon@800/resin", compat="qcom,pm8941-resin")
+    if n:
+        ck.expect_value(u32s(n, "linux,code") == [114],
+                        "resin linux,code=KEY_VOLUMEDOWN(114)",
+                        str(u32s(n, "linux,code")))
+    if n:
+        ck.expect_value(sval(n, "label") == "volume_down", "resin label=volume_down",
+                        sval(n, "label"))
+    n = ck.expect_node("pwrkey", path="/pon@800/pwrkey", compat="qcom,pm8941-pwrkey")
+
+    # 3. MSS：固件名（remoteproc@4080000）
+    n = ck.expect_node("mss remoteproc", path="/remoteproc@4080000")
+    if n:
+        fw = slist(n, "firmware-name")
+        ck.expect_value("mba.mbn" in fw and "modem.mdt" in fw,
+                        "mss firmware-name = mba.mbn + modem.mdt", str(fw))
+    ck.ok(ck.find_compat("qcom,sdm845-mss-pil") is not None,
+          "mss-pil compatible 存在", "qcom,sdm845-mss-pil")
+
+    # 4. 音频：WCD9340 MBHC 阈值 + 路由
+    n = ck.expect_node("wcd9340", compat="slim217,250")
+    if n:
+        hs = u32s(n, "qcom,mbhc-headset-vthreshold-microvolt")
+        hp = u32s(n, "qcom,mbhc-headphone-vthreshold-microvolt")
+        btn = u32s(n, "qcom,mbhc-buttons-vthreshold-microvolt")
+        ck.ok(hs == [1700000], "wcd9340 mbhc-headset-vthreshold=1700000", str(hs))
+        ck.ok(hp == [50000], "wcd9340 mbhc-headphone-vthreshold=50000", str(hp))
+        ck.ok(len(btn) == 8 and btn[0] == 112000 and btn[1] == 220000 and btn[2] == 437000,
+              "wcd9340 mbhc-buttons-vthreshold (8 项)", str(btn))
+    snd = ck.find_path("/sound")
+    routes = slist(snd, "audio-routing") if snd else []
+    if snd:
+        ck.ok("AMIC1" in routes and "MIC BIAS4" in routes and
+              "AMIC3" in routes and "MIC BIAS1" in routes,
+              "audio-routing 小米8 mic bias 走线", f"{len(routes)} 项")
+        ck.ok("ADC1" in routes and "ADC2" in routes and "ADC3" in routes,
+              "audio-routing 含 ADC1..3 MCLK", f"{len(routes)} 项")
+
+    # 5. 触摸屏：FTS5
+    n = ck.expect_node("touchscreen", path="/touchscreen@49")
+    if n:
+        comp = slist(n, "compatible")
+        ck.ok("st,stmfts5" in comp, "touch compatible=st,stmfts5", ",".join(comp))
+        ck.expect_prop(n, "reset-gpios")
+        ck.ok(u32s(n, "touchscreen-size-x") == [1080] and
+              u32s(n, "touchscreen-size-y") == [2248],
+              "touch touchscreen-size 1080x2248",
+              f"{u32s(n, 'touchscreen-size-x')}x{u32s(n, 'touchscreen-size-y')}")
+
+    # 6. NFC：PN553
+    n = ck.expect_node("nfc", compat="nxp,nxp-nci-i2c")
+    if n:
+        comp = slist(n, "compatible")
+        ck.ok("nxp,pn553" in comp, "nfc compatible 含 nxp,pn553", ",".join(comp))
+        ck.expect_prop(n, "enable-gpios")
+        ck.expect_prop(n, "firmware-gpios")
+        ck.expect_prop(n, "pinctrl-0")
+        ck.expect_prop(n, "pinctrl-1")
+    ck.ok(ck.find_path("/nfc-default-state") is not None and
+          ck.find_path("/nfc-sleep-state") is not None,
+          "nfc pinctrl state 节点存在", "nfc-default-state / nfc-sleep-state")
+
+    # 7. 摄像头链路：四颗 sensor + VCM + csiphy
+    for c in ["sony,imx363", "samsung,s5k3m3", "samsung,s5k3t1", "ovti,ov7251"]:
+        ck.expect_node("camera " + c, compat=c)
+    ak = [n for n in nodes if "asahi-kasei,ak7372" in slist(n, "compatible")]
+    ck.ok(len(ak) >= 2, "VCM ak7372 节点数 >= 2", str(len(ak)))
+    camss = ck.find_path("/camss@acb3000")
+    ck.ok(camss is not None and status(camss) == "okay", "camss status=okay",
+          camss["path"] if camss else "未找到")
+    ports = [n for n in nodes if "/camss@acb3000/ports/port@" in n["path"]]
+    ck.ok(len(ports) >= 4, "camss ports 数 >= 4 (csiphy0..3)", str(len(ports)))
+    tas = ck.find_compat("ti,tas2557")
+    ck.ok(tas is not None, "TAS2557 外放节点存在",
+          tas["path"] if tas else "未找到")
+    ck.ok(ck.find_compat("qcom,pmi8998-lpg") is not None, "LPG 通知灯节点存在")
+    ck.ok(ck.find_compat("qcom,pmi8998-flash-led") is not None, "PMI8998 flash LED 节点存在")
+    ck.ok(ck.find_compat("qcom,pmi8998-fg") is not None, "PMI8998 电量计节点存在")
+    ipa = ck.find_path("/ipa@1e40000")
+    ck.ok(ipa is not None and status(ipa) == "okay", "IPA 节点 status=okay",
+          ipa["path"] if ipa else "未找到")
+
+    print(f"\n结果: {ck.passed} 项通过, {ck.failed} 项失败")
+    sys.exit(1 if ck.failed else 0)
+
+
+if __name__ == "__main__":
+    main()

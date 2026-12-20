@@ -1,0 +1,46 @@
+commit 88bf32f8d0c530286d1e93d94e3d95a59e0ab5f5
+Author: David Heidelberg <david@ixit.cz>
+Date:   Sat Feb 14 16:38:51 2026 +0100
+
+    dt-bindings: input: touchscreen: st,stmfts: Introduce STM FTS5
+    
+    Introduce more recent STM FTS5 touchscreen support.
+    
+    Signed-off-by: David Heidelberg <david@ixit.cz>
+
+diff --git a/Documentation/devicetree/bindings/input/touchscreen/st,stmfts.yaml b/Documentation/devicetree/bindings/input/touchscreen/st,stmfts.yaml
+index 64c4f24ea..441fc92b9 100644
+--- a/Documentation/devicetree/bindings/input/touchscreen/st,stmfts.yaml
++++ b/Documentation/devicetree/bindings/input/touchscreen/st,stmfts.yaml
+@@ -16,10 +16,19 @@ description:
+ 
+ allOf:
+   - $ref: touchscreen.yaml#
++  - if:
++      properties:
++        compatible:
++          const: st,stmfts5
++    then:
++      required:
++        - mode-switch-gpios
+ 
+ properties:
+   compatible:
+-    const: st,stmfts
++    enum:
++      - st,stmfts
++      - st,stmfts5
+ 
+   reg:
+     maxItems: 1
+@@ -40,6 +49,10 @@ properties:
+   vdd-supply:
+     description: Power supply
+ 
++  mode-switch-gpios:
++    description: Switch between touchscreen SLPI and AP mode.
++    maxItems: 1
++
+   reset-gpios:
+     description: Reset GPIO (active-low)
+     maxItems: 1

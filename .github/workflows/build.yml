@@ -42,6 +42,15 @@ jobs:
                     /tmp/dipper.diff || echo "部分 DTS 补丁未应用（将由 overlay 覆盖）"
           git status --short | head -20
 
+      - name: Apply mainline backports (headset keys, FTS5 touch)
+        run: |
+          cd kernel
+          for p in ../patches/*.patch; do
+            echo "== applying $p"
+            git apply "$p" || { echo "FAILED to apply $p"; exit 1; }
+          done
+          git status --short | head -20
+
       - name: Overlay our fixed DTS/panel/headers
         run: |
           cp -v dts/*.dtsi dts/*.dts kernel/arch/arm64/boot/dts/qcom/
@@ -298,26 +307,13 @@ jobs:
           strings arch/arm64/boot/Image 2>/dev/null | grep -m3 -E "7\.3" || true
           echo "=== Image 字节数 ==="
           stat -c %s arch/arm64/boot/Image
-          echo "=== DTB 展开检查 ==="
-          dtc -I dtb -O dts arch/arm64/boot/dts/qcom/sdm845-xiaomi-mi8-dipper.dtb 2>/dev/null > /tmp/mi8.dts
-          grep -m2 -E 'model =' /tmp/mi8.dts
-          echo -n "st,stmfts 触摸节点数: "; grep -c "st,stmfts" /tmp/mi8.dts
-          echo -n "simple-battery 节点数: "; grep -c "simple-battery" /tmp/mi8.dts
-          echo -n "disp_vddio_vreg 节点数: "; grep -c "disp_vddio_vreg" /tmp/mi8.dts
-          echo -n "mss 固件名: "; grep -A2 "mss-pil" /tmp/mi8.dts | grep -m1 firmware-name || echo "未找到"
-          echo -n "ipa 节点: "; grep -c "gsi-loader" /tmp/mi8.dts
-          echo "=== 本轮剩余驱动节点 ==="
-          for x in 'pm8941_resin' 'led@3' 'led@4' 'led@5' 'white' 'ir' 'spmi_haptics' 'ak7372' 'ov7251' 'csiphy3'; do
-            printf '%-20s ' "$x"; grep -c "$x" /tmp/mi8.dts || true
+          echo "=== 驱动编译进 Image 的符号 ==="
+          for s in 'qcom,spmi-haptics' 'qcom,pm8941-resin' 'st,stmfts5' 'nxp,nxp-nci-i2c' 'sony,imx363' 'samsung,s5k3m3' 'samsung,s5k3t1' 'ovti,ov7251' 'asahi-kasei,ak7372' 'ti,tas2557'; do
+            printf '%-28s ' "$s"
+            if strings arch/arm64/boot/Image 2>/dev/null | grep -qF "$s"; then echo "in Image"; else echo "MISSING"; fi
           done
-          echo "=== 本轮剩余驱动符号 ==="
-          strings arch/arm64/boot/Image 2>/dev/null | grep -m5 -E 'spmi_haptics|ak7372|ov7251|pmi8998-lpg' || true
-          echo "=== 本轮剩余驱动节点 ==="
-          for x in 'pmi8998-wled' 'qcom,spmi-flash-led' 'gpio-keys' 'ssp,bcm4775' 'qcom,msm-ssc-sensors'; do
-            printf '%-28s ' "$x"; grep -c "$x" /tmp/mi8.dts
-          done
-          echo "=== 本轮驱动编译符号 ==="
-          strings arch/arm64/boot/Image 2>/dev/null | grep -m1 -E 'pmi8998-wled|qcom-spmi-flash|ssp,bcm4775|qcom-msm-ssc' || true
+          echo "=== DTB 节点逐项校验（直接解析 dtb 二进制，不 grep label） ==="
+          python3 ../scripts/check_dtb.py arch/arm64/boot/dts/qcom/sdm845-xiaomi-mi8-dipper.dtb
 
       - name: Collect artifacts
         run: |
