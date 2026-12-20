@@ -191,6 +191,7 @@ jobs:
             --enable TYPEC_QCOM_PMIC \
             --enable USB_DWC3_DUAL_ROLE \
             --enable USB_ROLE_SWITCH \
+            --enable USB_CONFIGFS \
             --enable REGULATOR_QCOM_USB_VBUS \
             --enable POWER_SUPPLY \
             --enable MFD_SPMI_PMIC \
@@ -292,7 +293,7 @@ jobs:
           echo "=== 基带链路 ==="
           grep -E "^CONFIG_(QCOM_Q6V5_MSS|QCOM_Q6V5_COMMON|QCOM_RPROC_COMMON|QCOM_IPA|RMNET|QCOM_QMI_HELPERS|QCOM_MDT_LOADER|QCOM_SCM|QCOM_SMEM|RPMSG_QCOM_SMD|QCOM_IOMMU|ARM_SMMU)=" .config
           echo "=== USB Type-C / PD ==="
-          grep -E "^CONFIG_(TYPEC|TYPEC_TCPM|TYPEC_QCOM_PMIC|USB_DWC3|USB_DWC3_DUAL_ROLE|USB_ROLE_SWITCH|REGULATOR_QCOM_USB_VBUS)=" .config || true
+          grep -E "^CONFIG_(TYPEC|TYPEC_TCPM|TYPEC_QCOM_PMIC|USB_DWC3|USB_DWC3_DUAL_ROLE|USB_ROLE_SWITCH|USB_CONFIGFS|USB_CONFIGFS_F_FS|REGULATOR_QCOM_USB_VBUS)=" .config || true
 
       - name: Build Image
         run: |
