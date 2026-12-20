@@ -2180,7 +2180,7 @@
 
 /*
  * 摄像头链路按官方 dipper-p0-camera-sensor-mtp.dtsi（board 55）：
- *   主摄 IMX363 CCI0 0x10 CSIPHY0 MCLK0 gpio13 reset gpio119
+ *   主摄 IMX363 CCI0 0x1a CSIPHY0 MCLK0 gpio13 reset gpio119
  *   前摄 S5K3T1 CCI0 0x2d CSIPHY2 MCLK2 gpio15 reset gpio104 vana gpio80 vdig pm8998 gpio9
  *   副摄 S5K3M3 CCI1 0x10 CSIPHY1 MCLK3 gpio16 reset gpio43  vana gpio121 vdig gpio39
  *   红外 OV7251 CCI1 0x60 CSIPHY1(与副摄共用，靠 TLMM36 切换) MCLK1 gpio14
@@ -2205,7 +2205,7 @@
 		vdda-supply = <&cam1_avdd>;
 		vddd-supply = <&cam1_dvdd>;
 
-		orientation = <0>;
+		orientation = <1>;
 		rotation = <270>;
 		status = "okay";
 
@@ -2250,7 +2250,7 @@
 		vddd-supply = <&camera_ir_ldo>;
 		vdda-supply = <&ir_vana>;
 
-		orientation = <1>;
+		orientation = <0>;
 		rotation = <90>;
 		status = "okay";
 
@@ -2293,7 +2293,7 @@
 		vdda-supply = <&cam2_avdd>;
 		vddd-supply = <&cam2_dvdd>;
 
-		orientation = <1>;
+		orientation = <0>;
 		rotation = <90>;
 		status = "okay";
 
@@ -2307,9 +2307,9 @@
 		};
 	};
 
-	camera@10 {
+	camera@1a {
 		compatible = "sony,imx363";
-		reg = <0x10>;
+		reg = <0x1a>;
 
 		reset-gpios = <&tlmm 119 GPIO_ACTIVE_HIGH>;
 		pinctrl-names = "default";

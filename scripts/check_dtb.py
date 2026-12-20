@@ -273,7 +273,7 @@ def main():
     ck.ok(ov_ep is not None and u32s(ov_ep, "data-lanes") == [0],
           "ov7251 sensor endpoint data-lanes=[0]",
           str(u32s(ov_ep, "data-lanes")) if ov_ep else "未找到")
-    for compat, bus, addr in [("sony,imx363", 0, 0x10),
+    for compat, bus, addr in [("sony,imx363", 0, 0x1a),
                               ("samsung,s5k3t1", 0, 0x2d),
                               ("samsung,s5k3m3", 1, 0x10)]:
         n = ck.find_compat(compat)
@@ -281,6 +281,12 @@ def main():
               u32s(n, "reg") == [addr],
               f"{compat} 挂在 CCI{bus} 地址 {addr:#x}",
               f"{n['path']} reg={u32s(n, 'reg')}" if n else "未找到")
+    for compat, want in [("sony,imx363", 1), ("samsung,s5k3m3", 1),
+                         ("samsung,s5k3t1", 0), ("ovti,ov7251", 0)]:
+        n = ck.find_compat(compat)
+        ck.ok(n is not None and u32s(n, "orientation") == [want],
+              f"{compat} orientation={want} ({'后摄' if want else '前摄'})",
+              str(u32s(n, "orientation")) if n else "未找到")
     for compat, pin in [("sony,imx363", 119), ("samsung,s5k3m3", 43),
                         ("samsung,s5k3t1", 104)]:
         n = ck.find_compat(compat)
