@@ -2117,14 +2117,19 @@
 
 &slpi_pas {
 	firmware-name = "qcom/sdm845/mi8/slpi.mbn";
-	status = "okay";
+	/*
+	 * 与 taygoth 真机 port 一致先保持关闭：主线没有用户态 SLPI/QMI 传感器
+	 * 消费链路，加载 SLPI 反而可能占用/复位传感器 I2C 总线，导致下面直连的
+	 * ICM20690/AK09918/BMP285 无法 probe。加速度计/磁力计/气压计走 i2c6 直连。
+	 */
+	status = "disabled";
 };
 
 /*
  * SSC sensor core.  The vendor tree exposes light/proximity through SLPI
  * (qcom,msm-ssc-sensors + slpi_us) instead of a separate I2C ALS/prox chip.
- * The mainline helper only creates the /dev/sensors + /dev/ssc timestamp
- * nodes; sensor traffic itself is QMI, and SLPI is loaded by &slpi_pas above.
+ * 主线 helper 只创建 /dev/sensors + /dev/ssc 时间戳节点，不访问 SLPI 固件；
+ * SLPI 本身在 &slpi_pas 中保持 disabled。
  */
 / {
 	qcom,msm-ssc-sensors {

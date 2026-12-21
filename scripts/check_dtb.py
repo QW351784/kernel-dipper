@@ -406,6 +406,16 @@ def main():
           "lm3644 pinctrl state 节点存在",
           "lm3644-default-state / lm3644-sleep-state")
 
+    # 11. SLPI：主线无用户态 QMI 消费者，保持 disabled 避免占用传感器 I2C
+    slpi = ck.find_compat("qcom,sdm845-slpi-pas")
+    ck.ok(slpi is not None and status(slpi) == "disabled",
+          "SLPI remoteproc 保持 disabled（传感器走 i2c6 直连）",
+          f"{slpi['path']} status={status(slpi)}" if slpi else "未找到")
+    i2c6 = ck.find_path("/i2c@898000")
+    ck.ok(i2c6 is not None and status(i2c6) == "okay",
+          "i2c6 status=okay（ICM20690/AK09918/BMP285 直连总线）",
+          i2c6["path"] if i2c6 else "未找到")
+
     print(f"\n结果: {ck.passed} 项通过, {ck.failed} 项失败")
     sys.exit(1 if ck.failed else 0)
 
