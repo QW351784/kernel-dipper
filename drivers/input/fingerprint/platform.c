@@ -72,7 +72,7 @@ int gf_power_off(struct gf_dev *gf_dev)
 {
 #ifdef GF_PW_CTL
 	if (gf_dev->pwr_gpio)
-		gpiod_set_value(gf_dev->pwr_gpio, 1);
+		gpiod_set_value(gf_dev->pwr_gpio, 0);
 #endif
 	pr_info("---- power off ----\n");
 	return 0;

@@ -416,6 +416,30 @@ def main():
           "i2c6 status=okay（ICM20690/AK09918/BMP285 直连总线）",
           i2c6["path"] if i2c6 else "未找到")
 
+    # 12. Goodix 指纹：platform bus + GPIO 与 pinctrl
+    fp = ck.expect_node("fingerprint_goodix", path="/fingerprint_goodix",
+                        compat="goodix,fingerprint")
+    if fp:
+        ck.expect_value(status(fp) == "okay", "fingerprint status=okay",
+                        status(fp))
+        for prop, pin in [("gooidx,gpio-reset-gpios", 37),
+                          ("goodix,gpio-irq-gpios", 79),
+                          ("fp-gpio-pwr-gpios", 94)]:
+            g = u32s(fp, prop)
+            ck.ok(len(g) == 3 and g[1] == pin,
+                  f"fingerprint {prop}=TLMM{pin}", str(g))
+        ck.expect_prop(fp, "vdd-supply")
+        ck.expect_value(slist(fp, "pinctrl-names") == ["default"],
+                        "fingerprint pinctrl-names = default",
+                        str(slist(fp, "pinctrl-names")))
+        ck.expect_prop(fp, "pinctrl-0")
+    ck.ok(ck.find_path("/fp-default-state") is not None,
+          "fingerprint pinctrl state 节点存在", "fp-default-state")
+    fp_vreg = ck.find_path("/fp-vdd-regulator")
+    ck.ok(fp_vreg is not None and "regulator-boot-on" in fp_vreg["props"],
+          "fp-vdd-regulator 存在且 regulator-boot-on",
+          fp_vreg["path"] if fp_vreg else "未找到")
+
     print(f"\n结果: {ck.passed} 项通过, {ck.failed} 项失败")
     sys.exit(1 if ck.failed else 0)
 

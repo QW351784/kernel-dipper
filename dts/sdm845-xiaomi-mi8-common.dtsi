@@ -453,7 +453,9 @@
 		goodix,gpio-irq-gpios = <&tlmm 79 0x0>;
 		fp-gpio-pwr-gpios = <&tlmm 94 0>;
 		vdd-supply = <&fp_vdd_vreg>;
-		status = "ok";
+		pinctrl-names = "default";
+		pinctrl-0 = <&fp_default>;
+		status = "okay";
 	};
 };
 
@@ -1712,6 +1714,14 @@
 
 	ts_reset_suspend: ts-reset-suspend-state {
 		pins = "gpio32";
+		function = "gpio";
+		drive-strength = <2>;
+		bias-disable;
+	};
+
+	/* Goodix 指纹：RESET=gpio37, IRQ=gpio79, FP_VDD_EN=gpio94 */
+	fp_default: fp-default-state {
+		pins = "gpio37", "gpio79", "gpio94";
 		function = "gpio";
 		drive-strength = <2>;
 		bias-disable;
