@@ -327,7 +327,6 @@ jobs:
             --enable TOUCHSCREEN_ATMEL_MXT \
             --enable VIDEO_QCOM_VENUS \
             --enable VIDEOBUF2_DMA_CONTIG \
-            --enable VIDEOBUF2_VMALLOC \
             --enable PSTORE_RAM \
             --set-str LOCALVERSION "-MI8-7310"
           make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- olddefconfig

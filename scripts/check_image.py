@@ -54,7 +54,7 @@ REQUIRED_CONFIGS = [
     # 摄像头 / 显示 / 视频
     "VIDEO_QCOM_CAMSS", "V4L2_CCI_I2C", "VIDEO_IMX363", "VIDEO_S5K3M3",
     "VIDEO_S5K3T1", "VIDEO_OV7251", "VIDEO_AK7375",
-    "VIDEO_QCOM_VENUS", "VIDEOBUF2_DMA_CONTIG", "VIDEOBUF2_VMALLOC",
+    "VIDEO_QCOM_VENUS", "VIDEOBUF2_DMA_CONTIG",
     "DRM_MSM",
     # 杂项
     "PSTORE", "PSTORE_RAM", "IKCONFIG", "IKCONFIG_PROC",
@@ -69,7 +69,7 @@ REQUIRED_COMPAT_STRINGS = [
     "qcom,sdm845-qusb2-phy", "qcom,slim-ngd-v2.1.0",
     "qcom,sdm845-venus-v2", "qcom,spmi-adc-rev2", "qcom,spmi-temp-alarm",
     "qcom,pmi8998-rradc", "qcom,pm8941-rtc", "qcom,prng-ee",
-    "qcom,sdm845-lmh", "qcom,sdm845-osm-l3", "qcom,sdm845-cpu-bwmon",
+    "qcom,sdm845-lmh", "qcom,sdm845-osm-l3", "qcom,sdm845-bwmon",
     "qcom,sdm845-llcc-bwmon", "qcom,sdm845-rpmh-stats",
     "qcom,sdm845-refgen-regulator", "qcom,sdm845-pdc-global",
     "qcom,pm8998-gpio", "qcom,pm8998-pon", "qcom,pm8998-rpmh-regulators",
