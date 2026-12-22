@@ -2,19 +2,25 @@
 /*
  * Texas Instruments LM3644 / LM3644TT dual-channel LED flash controller.
  *
- * Minimal mainline driver for the Xiaomi Mi 8 (dipper): exposes the torch
- * LED through the LED class so userspace can control it via sysfs, e.g.
- *   echo 64 > /sys/class/leds/white:flash/brightness
- *   echo 0  > /sys/class/leds/white:flash/brightness
+ * Mainline LED flash class driver for the Xiaomi Mi 8 (dipper):
+ *   - torch:   /sys/class/leds/white:flash/brightness        (0..127)
+ *   - flash:   /sys/class/leds/white:flash/flash_brightness  (uA)
+ *              /sys/class/leds/white:flash/flash_timeout     (us)
+ *              /sys/class/leds/white:flash/flash_strobe      (1/0)
  *
- * Register map and mode bits follow the vendor LM3644 driver used by Mi 8
- * (dipper-q-oss drivers/leds/leds-lm3644.c).
+ * Register map, mode bits and timeout table follow the TI LM3644 datasheet
+ * (SNVSA52) and the vendor driver used by Mi 8 (dipper-q-oss
+ * drivers/leds/leds-lm3644.c).
  */
 #include <linux/bits.h>
 #include <linux/delay.h>
 #include <linux/gpio/consumer.h>
 #include <linux/i2c.h>
+#include <linux/kernel.h>
+#include <linux/led-class-flash.h>
 #include <linux/leds.h>
+#include <linux/limits.h>
+#include <linux/math.h>
 #include <linux/module.h>
 #include <linux/mutex.h>
 #include <linux/regmap.h>
@@ -24,6 +30,7 @@
 #define LM3644_REG_LED2_FLASH		0x04
 #define LM3644_REG_LED1_TORCH		0x05
 #define LM3644_REG_LED2_TORCH		0x06
+#define LM3644_REG_TIMING		0x08
 #define LM3644_REG_FLAG1		0x0a
 #define LM3644_REG_FLAG2		0x0b
 #define LM3644_REG_DEVICE_ID		0x0c
@@ -33,19 +40,39 @@
 
 #define LM3644_LED2_CURRENT_EQUAL	BIT(7)
 #define LM3644_MODE_TORCH		2
+#define LM3644_MODE_FLASH		3
 #define LM3644_MODE_SHIFT		2
 #define LM3644_LED2_ENABLE		BIT(1)
 #define LM3644_LED1_ENABLE		BIT(0)
+#define LM3644_TIMING_TIMEOUT_MASK	0x0f
 #define LM3644_MAX_BRIGHTNESS		0x7f
+
+#define LM3644_FLASH_MIN_UA		10900
+#define LM3644_FLASH_MAX_UA		1500000
+#define LM3644_FLASH_DEFAULT_UA		380000
+
+/*
+ * Flash timeout code table from datasheet register 0x08 bits [3:0].
+ * LM3644TT uses 4x these durations.
+ */
+static const unsigned int lm3644_timeout_us[] = {
+	10000, 20000, 30000, 40000, 50000, 60000, 70000, 80000,
+	90000, 100000, 150000, 200000, 250000, 300000, 350000, 400000,
+};
 
 struct lm3644 {
 	struct device *dev;
 	struct regmap *regmap;
 	struct mutex lock;
-	struct led_classdev led;
+	struct led_classdev_flash fled;
 	struct gpio_desc *hwen;
 	struct gpio_desc *tx;
 	struct gpio_desc *torch;
+	unsigned int chip_id;
+	u8 torch_code;
+	u8 flash_code;
+	u8 timeout_code;
+	bool flash_active;
 };
 
 static const struct regmap_config lm3644_regmap_config = {
@@ -55,7 +82,50 @@ static const struct regmap_config lm3644_regmap_config = {
 	.cache_type = REGCACHE_MAPLE,
 };
 
-static int lm3644_torch_set(struct lm3644 *chip, u8 brightness)
+static u32 lm3644_code_to_ua(u8 code)
+{
+	return LM3644_FLASH_MIN_UA +
+	       DIV_ROUND_CLOSEST((u64)code *
+				 (LM3644_FLASH_MAX_UA - LM3644_FLASH_MIN_UA),
+				 LM3644_MAX_BRIGHTNESS);
+}
+
+static u8 lm3644_ua_to_code(u32 ua)
+{
+	if (ua <= LM3644_FLASH_MIN_UA)
+		return 0;
+	if (ua >= LM3644_FLASH_MAX_UA)
+		return LM3644_MAX_BRIGHTNESS;
+	return DIV_ROUND_CLOSEST((ua - LM3644_FLASH_MIN_UA) *
+				 LM3644_MAX_BRIGHTNESS,
+				 LM3644_FLASH_MAX_UA - LM3644_FLASH_MIN_UA);
+}
+
+static unsigned int lm3644_timeout_mult(struct lm3644 *chip)
+{
+	return chip->chip_id == LM3644TT_ID ? 4 : 1;
+}
+
+static int lm3644_timeout_to_code(struct lm3644 *chip, u32 timeout_us)
+{
+	unsigned int mult = lm3644_timeout_mult(chip);
+	unsigned int best = 0, best_diff = UINT_MAX;
+	unsigned int i;
+
+	for (i = 0; i < ARRAY_SIZE(lm3644_timeout_us); i++) {
+		unsigned int t = lm3644_timeout_us[i] * mult;
+		unsigned int diff = t > timeout_us ? t - timeout_us :
+						    timeout_us - t;
+
+		if (diff < best_diff) {
+			best_diff = diff;
+			best = i;
+		}
+	}
+	return best;
+}
+
+static int lm3644_torch_mode(struct lm3644 *chip, u8 brightness)
 {
 	int ret;
 
@@ -82,32 +152,156 @@ static int lm3644_torch_set(struct lm3644 *chip, u8 brightness)
 			    LM3644_LED2_ENABLE | LM3644_LED1_ENABLE);
 }
 
+static int lm3644_flash_mode(struct lm3644 *chip)
+{
+	unsigned int timing, flag;
+	int ret;
+
+	/* Clear latched fault flags so the controller accepts a new strobe. */
+	regmap_read(chip->regmap, LM3644_REG_FLAG1, &flag);
+	regmap_read(chip->regmap, LM3644_REG_FLAG2, &flag);
+
+	ret = regmap_read(chip->regmap, LM3644_REG_TIMING, &timing);
+	if (ret)
+		return ret;
+	timing = (timing & ~LM3644_TIMING_TIMEOUT_MASK) | chip->timeout_code;
+	ret = regmap_write(chip->regmap, LM3644_REG_TIMING, timing);
+	if (ret)
+		return ret;
+
+	ret = regmap_write(chip->regmap, LM3644_REG_LED1_FLASH,
+			   chip->flash_code | LM3644_LED2_CURRENT_EQUAL);
+	if (ret)
+		return ret;
+
+	ret = regmap_write(chip->regmap, LM3644_REG_LED2_FLASH,
+			   chip->flash_code);
+	if (ret)
+		return ret;
+
+	/* Internal Flash mode: MODE=11, enable both LED current sources. */
+	return regmap_write(chip->regmap, LM3644_REG_ENABLE,
+			    (LM3644_MODE_FLASH << LM3644_MODE_SHIFT) |
+			    LM3644_LED2_ENABLE | LM3644_LED1_ENABLE);
+}
+
 static int lm3644_brightness_set(struct led_classdev *led_cdev,
 				 enum led_brightness brightness)
 {
-	struct lm3644 *chip = container_of(led_cdev, struct lm3644, led);
-	int ret;
+	struct led_classdev_flash *fled =
+		container_of(led_cdev, struct led_classdev_flash, led_cdev);
+	struct lm3644 *chip =
+		container_of(fled, struct lm3644, fled);
+	int ret = 0;
 
 	if (brightness > LM3644_MAX_BRIGHTNESS)
 		brightness = LM3644_MAX_BRIGHTNESS;
 
 	mutex_lock(&chip->lock);
-	ret = lm3644_torch_set(chip, brightness);
+	chip->torch_code = brightness;
+	if (!chip->flash_active)
+		ret = lm3644_torch_mode(chip, brightness);
 	mutex_unlock(&chip->lock);
 
 	if (ret)
 		dev_err(chip->dev, "failed to set torch brightness %u: %d\n",
 			brightness, ret);
-
 	return ret;
 }
+
+static int lm3644_flash_brightness_set(struct led_classdev_flash *fled,
+				       u32 brightness)
+{
+	struct lm3644 *chip = container_of(fled, struct lm3644, fled);
+	int ret = 0;
+
+	mutex_lock(&chip->lock);
+	chip->flash_code = lm3644_ua_to_code(brightness);
+	if (chip->flash_active)
+		ret = lm3644_flash_mode(chip);
+	mutex_unlock(&chip->lock);
+	return ret;
+}
+
+static int lm3644_flash_brightness_get(struct led_classdev_flash *fled,
+				       u32 *brightness)
+{
+	struct lm3644 *chip = container_of(fled, struct lm3644, fled);
+
+	mutex_lock(&chip->lock);
+	*brightness = lm3644_code_to_ua(chip->flash_code);
+	mutex_unlock(&chip->lock);
+	return 0;
+}
+
+static int lm3644_timeout_set(struct led_classdev_flash *fled, u32 timeout)
+{
+	struct lm3644 *chip = container_of(fled, struct lm3644, fled);
+	unsigned int timing;
+	int ret = 0;
+
+	mutex_lock(&chip->lock);
+	chip->timeout_code = lm3644_timeout_to_code(chip, timeout);
+	if (chip->flash_active) {
+		ret = regmap_read(chip->regmap, LM3644_REG_TIMING, &timing);
+		if (!ret) {
+			timing = (timing & ~LM3644_TIMING_TIMEOUT_MASK) |
+				 chip->timeout_code;
+			ret = regmap_write(chip->regmap, LM3644_REG_TIMING,
+					   timing);
+		}
+	}
+	mutex_unlock(&chip->lock);
+	return ret;
+}
+
+static int lm3644_strobe_set(struct led_classdev_flash *fled, bool state)
+{
+	struct lm3644 *chip = container_of(fled, struct lm3644, fled);
+	int ret;
+
+	mutex_lock(&chip->lock);
+	if (state) {
+		ret = lm3644_flash_mode(chip);
+		if (!ret)
+			chip->flash_active = true;
+	} else {
+		chip->flash_active = false;
+		ret = lm3644_torch_mode(chip, chip->torch_code);
+	}
+	mutex_unlock(&chip->lock);
+	return ret;
+}
+
+static int lm3644_strobe_get(struct led_classdev_flash *fled, bool *state)
+{
+	struct lm3644 *chip = container_of(fled, struct lm3644, fled);
+	unsigned int enable;
+	int ret;
+
+	ret = regmap_read(chip->regmap, LM3644_REG_ENABLE, &enable);
+	if (ret)
+		return ret;
+	*state = ((enable >> LM3644_MODE_SHIFT) & 0x3) == LM3644_MODE_FLASH;
+	return 0;
+}
+
+static const struct led_flash_ops lm3644_flash_ops = {
+	.flash_brightness_set = lm3644_flash_brightness_set,
+	.flash_brightness_get = lm3644_flash_brightness_get,
+	.strobe_set = lm3644_strobe_set,
+	.strobe_get = lm3644_strobe_get,
+	.timeout_set = lm3644_timeout_set,
+};
 
 static void lm3644_power_off(void *data)
 {
 	struct lm3644 *chip = data;
 
 	mutex_lock(&chip->lock);
-	lm3644_torch_set(chip, 0);
+	chip->flash_active = false;
+	chip->torch_code = 0;
+	lm3644_torch_mode(chip, 0);
 	mutex_unlock(&chip->lock);
 
 	if (chip->hwen)
@@ -118,6 +312,8 @@ static int lm3644_probe(struct i2c_client *client)
 {
 	struct device *dev = &client->dev;
 	struct lm3644 *chip;
+	struct led_classdev *led_cdev;
+	struct led_flash_setting *setting;
 	unsigned int id, flag;
 	int ret;
 
@@ -160,29 +356,47 @@ static int lm3644_probe(struct i2c_client *client)
 
 	if (id != LM3644_ID && id != LM3644TT_ID)
 		return dev_err_probe(dev, -ENODEV, "unknown device ID 0x%02x\n", id);
+	chip->chip_id = id;
 
-	/* Make sure the controller starts in standby. */
+	/* Make sure the controller starts in standby and clear fault flags. */
 	ret = regmap_write(chip->regmap, LM3644_REG_ENABLE, 0);
 	if (ret)
 		return dev_err_probe(dev, ret, "failed to put chip in standby\n");
-
-	/* Clear any stale fault flags. */
 	regmap_read(chip->regmap, LM3644_REG_FLAG1, &flag);
 	regmap_read(chip->regmap, LM3644_REG_FLAG2, &flag);
 
-	chip->led.name = "white:flash";
-	chip->led.max_brightness = LM3644_MAX_BRIGHTNESS;
-	chip->led.brightness_set_blocking = lm3644_brightness_set;
+	chip->flash_code = lm3644_ua_to_code(LM3644_FLASH_DEFAULT_UA);
+	chip->timeout_code = lm3644_timeout_to_code(chip, 150000);
+
+	chip->fled.ops = &lm3644_flash_ops;
+	setting = &chip->fled.brightness;
+	setting->min = LM3644_FLASH_MIN_UA;
+	setting->max = LM3644_FLASH_MAX_UA;
+	setting->step = 1000;
+	setting->val = LM3644_FLASH_DEFAULT_UA;
+
+	setting = &chip->fled.timeout;
+	setting->min = lm3644_timeout_us[0] * lm3644_timeout_mult(chip);
+	setting->max = lm3644_timeout_us[ARRAY_SIZE(lm3644_timeout_us) - 1] *
+		       lm3644_timeout_mult(chip);
+	setting->step = 10000 * lm3644_timeout_mult(chip);
+	setting->val = 150000 * lm3644_timeout_mult(chip);
+
+	led_cdev = &chip->fled.led_cdev;
+	led_cdev->name = "white:flash";
+	led_cdev->max_brightness = LM3644_MAX_BRIGHTNESS;
+	led_cdev->brightness_set_blocking = lm3644_brightness_set;
+	led_cdev->flags |= LED_DEV_CAP_FLASH;
 
 	ret = devm_add_action_or_reset(dev, lm3644_power_off, chip);
 	if (ret)
 		return ret;
 
-	ret = devm_led_classdev_register(dev, &chip->led);
+	ret = devm_led_classdev_flash_register(dev, &chip->fled);
 	if (ret)
-		return dev_err_probe(dev, ret, "failed to register LED\n");
+		return dev_err_probe(dev, ret, "failed to register flash LED\n");
 
-	dev_info(dev, "LM3644 LED controller registered (ID 0x%02x)\n", id);
+	dev_info(dev, "LM3644 flash LED registered (ID 0x%02x)\n", chip->chip_id);
 	return 0;
 }
 
