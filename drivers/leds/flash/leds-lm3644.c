@@ -39,6 +39,7 @@
 #define LM3644TT_ID			0x04
 
 #define LM3644_LED2_CURRENT_EQUAL	BIT(7)
+#define LM3644_TORCH_PIN_ENABLE		BIT(4)
 #define LM3644_MODE_TORCH		2
 #define LM3644_MODE_FLASH		3
 #define LM3644_MODE_SHIFT		2
@@ -127,6 +128,7 @@ static int lm3644_timeout_to_code(struct lm3644 *chip, u32 timeout_us)
 
 static int lm3644_torch_mode(struct lm3644 *chip, u8 brightness)
 {
+	unsigned int val;
 	int ret;
 
 	if (!brightness) {
@@ -138,18 +140,25 @@ static int lm3644_torch_mode(struct lm3644 *chip, u8 brightness)
 		return 0;
 	}
 
+	/*
+	 * 官方驱动顺序：先写 ENABLE（含 TORCH_PIN_ENABLE bit4，如果硬件接了
+	 * TORCH 引脚），再写两路 TORCH 电流寄存器。
+	 */
+	val = (LM3644_MODE_TORCH << LM3644_MODE_SHIFT) |
+	      LM3644_LED2_ENABLE | LM3644_LED1_ENABLE;
+	if (chip->torch)
+		val |= LM3644_TORCH_PIN_ENABLE;
+
+	ret = regmap_write(chip->regmap, LM3644_REG_ENABLE, val);
+	if (ret)
+		return ret;
+
 	ret = regmap_write(chip->regmap, LM3644_REG_LED1_TORCH,
 			   brightness | LM3644_LED2_CURRENT_EQUAL);
 	if (ret)
 		return ret;
 
-	ret = regmap_write(chip->regmap, LM3644_REG_LED2_TORCH, brightness);
-	if (ret)
-		return ret;
-
-	return regmap_write(chip->regmap, LM3644_REG_ENABLE,
-			    (LM3644_MODE_TORCH << LM3644_MODE_SHIFT) |
-			    LM3644_LED2_ENABLE | LM3644_LED1_ENABLE);
+	return regmap_write(chip->regmap, LM3644_REG_LED2_TORCH, brightness);
 }
 
 static int lm3644_flash_mode(struct lm3644 *chip)

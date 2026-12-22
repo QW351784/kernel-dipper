@@ -440,6 +440,66 @@ def main():
           "fp-vdd-regulator 存在且 regulator-boot-on",
           fp_vreg["path"] if fp_vreg else "未找到")
 
+    # 13. 本轮补全：PMIC 兼容名、SPI8 指纹、NFC 时钟、TAS2557 GPIO、Atmel 触摸
+    for pmic in ("/soc@0/spmi@c440000/pmic@0", "/soc@0/spmi@c440000/pmic@1"):
+        n = ck.find_path(pmic)
+        comp = slist(n, "compatible") if n else []
+        ck.ok(n is not None and "qcom,pm8998" in comp and
+              "qcom,pm845" not in comp,
+              pmic + " compatible 为 pm8998（不再被 pm845 覆盖）",
+              ",".join(comp) if n else "未找到")
+    regs0 = ck.find_path("/soc@0/rsc@179c0000/regulators-0")
+    comp0 = slist(regs0, "compatible") if regs0 else []
+    ck.ok("qcom,pm8998-rpmh-regulators" in comp0,
+          "regulators-0 compatible=qcom,pm8998-rpmh-regulators",
+          ",".join(comp0) if regs0 else "未找到")
+    ck.ok(ck.find_path("/nfc-clk-default-state") is not None and
+          "gpio21" in slist(ck.find_path("/nfc-clk-default-state"), "pins"),
+          "NFC ref_clk pinctrl 使用 PM8998 GPIO21",
+          ck.find_path("/nfc-clk-default-state")["path"]
+          if ck.find_path("/nfc-clk-default-state") else "未找到")
+    nfc = ck.find_compat("nxp,nxp-nci-i2c")
+    if nfc:
+        ck.expect_value(slist(nfc, "clock-names") == ["ref_clk"],
+                        "NFC clock-names=ref_clk",
+                        str(slist(nfc, "clock-names")))
+        ck.expect_prop(nfc, "clocks")
+        ck.expect_value(len(u32s(nfc, "pinctrl-0")) >= 2,
+                        "NFC pinctrl-0 同时包含引脚与 ref_clk 状态",
+                        str(len(u32s(nfc, "pinctrl-0"))))
+    nfc_en = ck.find_path("/nfc-default-state/enable-pins")
+    ck.ok(nfc_en is not None and "gpio116" in slist(nfc_en, "pins"),
+          "NFC 默认 pinctrl 包含 ESE gpio116",
+          str(slist(nfc_en, "pins")) if nfc_en else "未找到")
+    spi8 = ck.find_path("/soc@0/geniqup@ac0000/spi@a80000")
+    ck.ok(spi8 is not None and status(spi8) == "okay",
+          "spi8 status=okay（Goodix 指纹 SPI）",
+          f"{spi8['path']} status={status(spi8)}" if spi8 else "未找到")
+    sd = ck.find_path("/soc@0/geniqup@ac0000/spi@a80000/spidev@0")
+    ck.ok(sd is not None and "rohm,dh2228fv" in slist(sd, "compatible"),
+          "spi8 下 spidev@0 存在（生成 /dev/spidev8.0）",
+          slist(sd, "compatible") if sd else "未找到")
+    tas = ck.find_compat("ti,tas2557")
+    if tas:
+        rst = u32s(tas, "ti,cdc-reset-gpios")
+        irq = u32s(tas, "ti,irq-gpios")
+        ck.ok(len(rst) == 3 and rst[1] == 76,
+              "TAS2557 ti,cdc-reset-gpios=TLMM76", str(rst))
+        ck.ok(len(irq) == 3 and irq[1] == 30,
+              "TAS2557 ti,irq-gpios=TLMM30", str(irq))
+    atmel = ck.find_compat("atmel,maxtouch")
+    ck.ok(atmel is not None and status(atmel) == "disabled",
+          "Atmel mXT640U 备用节点存在且默认 disabled（避免与 FTS5 抢 IRQ31）",
+          f"{atmel['path']} status={status(atmel)}" if atmel else "未找到")
+    ts49 = ck.find_path("/touchscreen@49")
+    ck.ok(ts49 is not None and status(ts49) == "okay",
+          "FTS5 touchscreen@49 默认保持 okay",
+          ts49["path"] if ts49 else "未找到")
+    snd = ck.find_path("/sound")
+    ck.ok(snd is not None and len(u32s(snd, "pinctrl-0")) >= 3,
+          "sound pinctrl-0 含 quat MI2S SD0+SD1",
+          str(len(u32s(snd, "pinctrl-0"))) if snd else "未找到")
+
     print(f"\n结果: {ck.passed} 项通过, {ck.failed} 项失败")
     sys.exit(1 if ck.failed else 0)
 

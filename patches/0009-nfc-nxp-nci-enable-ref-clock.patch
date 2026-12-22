@@ -1,0 +1,30 @@
+--- a/drivers/nfc/nxp-nci/i2c.c
++++ b/drivers/nfc/nxp-nci/i2c.c
+@@ -13,6 +13,7 @@
+  */
+ 
+ #include <linux/acpi.h>
++#include <linux/clk.h>
+ #include <linux/delay.h>
+ #include <linux/i2c.h>
+ #include <linux/interrupt.h>
+@@ -36,6 +37,7 @@
+ 
+ 	struct gpio_desc *gpiod_en;
+ 	struct gpio_desc *gpiod_fw;
++	struct clk *ref_clk;
+ 
+ 	int hard_fault; /*
+ 			 * < 0 if hardware error occurred (e.g. i2c err)
+@@ -308,6 +310,11 @@
+ 		return PTR_ERR(phy->gpiod_fw);
+ 	}
+ 
++	phy->ref_clk = devm_clk_get_optional_enabled(dev, "ref_clk");
++	if (IS_ERR(phy->ref_clk))
++		return dev_err_probe(dev, PTR_ERR(phy->ref_clk),
++				     "Failed to get ref clock\n");
++
+ 	r = nxp_nci_probe(phy, &client->dev, &i2c_phy_ops,
+ 			  NXP_NCI_I2C_MAX_PAYLOAD, &phy->ndev);
+ 	if (r < 0)

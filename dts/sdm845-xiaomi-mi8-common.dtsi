@@ -38,6 +38,7 @@
 /dts-v1/;
 
 #include <dt-bindings/leds/common.h>
+#include <dt-bindings/clock/qcom,rpmh.h>
 #include <dt-bindings/gpio/gpio.h>
 #include <dt-bindings/input/linux-event-codes.h>
 #include <dt-bindings/media/video-interfaces.h>
@@ -54,7 +55,8 @@
 
 // REVIEW(Krey): In Ref. 5 on Line 311~313 it outputs these used
 #include "pm8998.dtsi" // PMIC@SID0: PM8998 v2.0
-#include "pm845.dtsi"
+/* 不再 include 本地 pm845.dtsi：它会覆盖 pm8998 节点 compatible，
+ * 而主线 7.3.10 只认 qcom,pm8998-gpio/pon/rpmh-regulators。 */
 #include "pm8005.dtsi" // PMIC@SID4: PM8005 v2.0 options: 0, 0, 0, 0↵
 #include "pmi8998.dtsi" // PMIC@SID2: PMI8998 v2.1 options: 0, 0, 0, 0↵
 
@@ -477,8 +479,8 @@
  * Refer to <linux/Documentation/devicetree/bindings/regulator/qcom,rpmh-regulator.yaml> for details
  */
 &apps_rsc {
-	regulators-0 { // PM845
-		compatible = "qcom,pm845-rpmh-regulators"; // Nearly identical to PM8998 (PMIC)
+	regulators-0 { // PM8998（下游设备树/原理图标 PM845，寄存器与 PM8998 兼容）
+		compatible = "qcom,pm8998-rpmh-regulators";
 		qcom,pmic-id = "a";
 
 		vdd-s1-supply = <&vph_pwr>; // VDD_S1
@@ -1223,8 +1225,8 @@
 		#sound-dai-cells = <0>;
 		sound-name-prefix = "Speaker Amp";
 
-		ti,cdc-reset-gpio = <&tlmm 76 GPIO_ACTIVE_HIGH>;
-		ti,irq-gpio = <&tlmm 30 GPIO_ACTIVE_HIGH>;
+		ti,cdc-reset-gpios = <&tlmm 76 GPIO_ACTIVE_HIGH>;
+		ti,irq-gpios = <&tlmm 30 GPIO_ACTIVE_HIGH>;
 		ti,i2s-bits = <16>;
 		ti,bypass-tmax = <0>;
 
@@ -1254,6 +1256,22 @@
 		touchscreen-size-y = <2248>;
 		/* Mi 8 的 st_fts_e1.ftb 固件写 0xff 会锁死，只开多点触控即可。 */
 		st,active-scan-mask = /bits/ 8 <0x01>;
+	};
+
+	/*
+	 * 部分批次用 Atmel mXT640U（官方 i2c14@0x4a，IRQ=TLMM31，RESET=TLMM32）。
+	 * 与 FTS5 共用同一 IRQ 引脚，两个驱动不能同时申请，默认 disabled。
+	 * 实机若为 Atmel 屏：把此节点改 okay，并把上面的 touchscreen@49 改 disabled。
+	 */
+	touchscreen-atmel@4a {
+		compatible = "atmel,maxtouch";
+		reg = <0x4a>;
+		interrupt-parent = <&tlmm>;
+		interrupts = <31 IRQ_TYPE_LEVEL_LOW>;
+		reset-gpios = <&tlmm 32 GPIO_ACTIVE_LOW>;
+		vdda-supply = <&vreg_l28a_3p3>;
+		vdd-supply = <&disp_vddio_vreg>;
+		status = "disabled";
 	};
 };
 
@@ -1303,6 +1321,14 @@
 		bias-disable;
 		qcom,drive-strength = <PMIC_GPIO_STRENGTH_HIGH>;
 		power-source = <0>;
+	};
+
+	/* NFC PN553 参考时钟（PM8998 GPIO21 输出 19.2MHz） */
+	nfc_clk_default: nfc-clk-default-state {
+		pins = "gpio21";
+		function = "normal";
+		input-enable;
+		power-source = <1>;
 	};
 };
 
@@ -1719,6 +1745,14 @@
 		bias-disable;
 	};
 
+	/* Goodix 指纹 SPI8：MOSI/MISO/CLK/CS = gpio65..68 (QUP8) */
+	fp_spi_active: fp-spi-active-state {
+		pins = "gpio65", "gpio66", "gpio67", "gpio68";
+		function = "qup8";
+		drive-strength = <6>;
+		bias-disable;
+	};
+
 	/* Goodix 指纹：RESET=gpio37, IRQ=gpio79, FP_VDD_EN=gpio94 */
 	fp_default: fp-default-state {
 		pins = "gpio37", "gpio79", "gpio94";
@@ -1742,10 +1776,10 @@
 		bias-disable;
 	};
 
-	/* NFC PN553：IRQ=gpio63, VEN=gpio128, FIRM=gpio88（取自下游 dipper DTS） */
+	/* NFC PN553：IRQ=gpio63, VEN=gpio128, FIRM=gpio88, ESE=gpio116（取自下游 dipper DTS） */
 	nfc_default: nfc-default-state {
 		enable-pins {
-			pins = "gpio128", "gpio88";
+			pins = "gpio128", "gpio88", "gpio116";
 			function = "gpio";
 			drive-strength = <2>;
 			bias-pull-up;
@@ -1761,7 +1795,7 @@
 
 	nfc_sleep: nfc-sleep-state {
 		enable-pins {
-			pins = "gpio128", "gpio88";
+			pins = "gpio128", "gpio88", "gpio116";
 			function = "gpio";
 			drive-strength = <2>;
 			bias-disable;
@@ -1983,13 +2017,14 @@
 };
 
 /* 音频卡片：参照同厂 beryllium（POCO F1）的 qcom,sdm845-sndcard。
- * 小米8 外放是 ti,tas2559，主线没有驱动，这里先只挂 codec：
+ * 小米8 外放是 ti,tas2557（i2c5@4c），已接入主线化驱动；
  * 耳机播放/录音、听筒、麦克都走 WCD9340（SLIMBUS）。
  */
 &sound {
 	compatible = "qcom,db845c-sndcard", "qcom,sdm845-sndcard";
 	pinctrl-0 = <&quat_mi2s_active
-			&quat_mi2s_sd0_active>;
+			&quat_mi2s_sd0_active
+			&quat_mi2s_sd1_active>;
 	pinctrl-names = "default";
 	model = "Xiaomi Mi 8";
 	audio-routing =
@@ -2402,6 +2437,23 @@
 };
 
 /*
+ * Goodix 指纹 SPI 通道：SPI8 (QUPV3 SE8, 0x00a80000)，CS0。
+ * 指纹内核驱动只做 GPIO/IRQ/字符设备，SPI 数据收发由用户态 HAL 通过
+ * /dev/spidev8.0 完成，因此这里挂 rohm,dh2228fv 绑定 spidev。
+ */
+&spi8 {
+	status = "okay";
+	pinctrl-names = "default";
+	pinctrl-0 = <&fp_spi_active>;
+
+	spidev@0 {
+		compatible = "rohm,dh2228fv";
+		reg = <0>;
+		spi-max-frequency = <1000000>;
+	};
+};
+
+/*
  * 传感器：小米8（dipper）三颗都在主线支持范围内，不需要移植驱动。
  *   加速度/陀螺  invensense,icm20690  → drivers/iio/imu/inv_mpu6050（of_match 已含 icm20690）
  *   电子罗盘    asahi-kasei,ak09918   → drivers/iio/magnetometer/ak8975.c（已含该 ID）
@@ -2449,8 +2501,11 @@
 		enable-gpios = <&tlmm 128 GPIO_ACTIVE_HIGH>;
 		firmware-gpios = <&tlmm 88 GPIO_ACTIVE_HIGH>;
 
+		clocks = <&rpmhcc RPMH_LN_BB_CLK3>;
+		clock-names = "ref_clk";
+
 		pinctrl-names = "default", "sleep";
-		pinctrl-0 = <&nfc_default>;
+		pinctrl-0 = <&nfc_default &nfc_clk_default>;
 		pinctrl-1 = <&nfc_sleep>;
 	};
 };
