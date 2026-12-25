@@ -6,8 +6,15 @@ on:
     branches: [main]
 
 env:
-  KERNEL_REPO: https://github.com/gregkh/linux.git
-  KERNEL_BRANCH: v7.3.10
+  KERNEL_TARBALL_URL: https://cdn.kernel.org/pub/linux/kernel/v7.x/linux-7.4.tar.xz
+  KERNEL_TARBALL_SHA256: 59e4a4492710120c2bbbb4308a230137d40e5c3addfda656ef443153f02c5db6
+  KERNEL_TAG: v7.4
+  # ccache 缓存，加速后续增量构建
+  CCACHE_DIR: ${{ github.workspace }}/.ccache
+  CCACHE_MAXSIZE: 3G
+  CCACHE_BASEDIR: ${{ github.workspace }}
+  CCACHE_COMPILERCHECK: content
+  CCACHE_SLOPPINESS: time_macros,file_macro,include_file_mtime,include_file_ctime
   MR_DIFF: https://gitlab.com/sdm845-mainline/linux/-/merge_requests/102.diff
   DEVICE_DTB: qcom/sdm845-xiaomi-mi8-dipper.dtb
 
@@ -23,14 +30,18 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq build-essential flex bison bc libssl-dev libelf-dev \
-            device-tree-compiler python3 zstd rsync gcc-aarch64-linux-gnu
+            device-tree-compiler python3 zstd rsync gcc-aarch64-linux-gnu ccache xz-utils
           aarch64-linux-gnu-gcc --version | head -1
           nproc
 
-      - name: Clone Linux stable (v7.3.10)
+      - name: Fetch Linux mainline (v7.4)
         run: |
-          git clone --depth=1 -b $KERNEL_BRANCH $KERNEL_REPO kernel
-          cd kernel && git log -1 --oneline && sed -n '1,5p' Makefile
+          curl -fsSL --retry 3 --retry-delay 2 -o /tmp/linux-7.4.tar.xz "$KERNEL_TARBALL_URL"
+          echo "$KERNEL_TARBALL_SHA256  /tmp/linux-7.4.tar.xz" | sha256sum -c -
+          tar -xJf /tmp/linux-7.4.tar.xz
+          mv linux-7.4 kernel
+          sed -n '1,5p' kernel/Makefile
+          rm -f /tmp/linux-7.4.tar.xz
 
       - name: Apply dipper MR patch (DTS only)
         run: |
@@ -40,7 +51,6 @@ jobs:
           git apply --include='arch/arm64/boot/dts/qcom/*' \
                     --include='include/dt-bindings/*' \
                     /tmp/dipper.diff || echo "部分 DTS 补丁未应用（将由 overlay 覆盖）"
-          git status --short | head -20
 
       - name: Apply driver and DTS patches
         run: |
@@ -49,7 +59,6 @@ jobs:
             echo "== applying $p"
             git apply "$p" || { echo "FAILED to apply $p"; exit 1; }
           done
-          git status --short | head -20
 
       - name: Overlay our fixed DTS/panel/headers
         run: |
@@ -57,6 +66,15 @@ jobs:
           mkdir -p kernel/include/dt-bindings/input kernel/include/dt-bindings/sound
           cp -v dt-bindings/input/*.h kernel/include/dt-bindings/input/ 2>/dev/null || true
           cp -v dt-bindings/sound/*.h kernel/include/dt-bindings/sound/ 2>/dev/null || true
+          # Android Binder：7.4 主线已移除 C 实现（只剩 Rust Binder）。这里回补删除前
+          # 最后一版 C Binder，保持 Android 用户态 binder/hwbinder/vndbinder 兼容，
+          # 同时避免引入 rustc/bindgen 工具链拖慢构建。
+          cp -v drivers/android/Kconfig drivers/android/Makefile \
+                drivers/android/binder.c drivers/android/binder_alloc.c \
+                drivers/android/binder_alloc.h drivers/android/binder_internal.h \
+                drivers/android/binder_netlink.c drivers/android/binder_netlink.h \
+                drivers/android/binder_trace.h drivers/android/binderfs.c \
+                drivers/android/dbitmap.h kernel/drivers/android/
           cp -v drivers/gpu/drm/panel/panel-samsung-ea8074.c kernel/drivers/gpu/drm/panel/
           grep -q "config DRM_PANEL_SAMSUNG_EA8074" kernel/drivers/gpu/drm/panel/Kconfig || \
             printf '\nconfig DRM_PANEL_SAMSUNG_EA8074\n\ttristate "Samsung EA8074 MIPI-DSI panel"\n\tdepends on DRM\n\thelp\n\t  Samsung EA8074 AMOLED panel, used on Xiaomi Mi 8 (dipper).\n' >> kernel/drivers/gpu/drm/panel/Kconfig
@@ -70,7 +88,7 @@ jobs:
           grep -q "SND_SOC_TAS2557" kernel/sound/soc/codecs/Makefile || \
             echo 'obj-$(CONFIG_SND_SOC_TAS2557) += tas2557.o' >> kernel/sound/soc/codecs/Makefile
 
-          # 相机：IMX363（7.3 上游没有，用 mainline 版驱动）
+          # 相机：IMX363（7.4 上游没有，用 mainline 版驱动）
           cp -v drivers/media/i2c/imx363.c kernel/drivers/media/i2c/
           grep -q "config VIDEO_IMX363" kernel/drivers/media/i2c/Kconfig || \
             printf '\nconfig VIDEO_IMX363\n\ttristate "Sony IMX363 sensor support"\n\tselect V4L2_CCI_I2C\n\thelp\n\t  Sony IMX363 12MP CMOS sensor for Xiaomi Mi 8 (dipper).\n' >> kernel/drivers/media/i2c/Kconfig
@@ -98,7 +116,7 @@ jobs:
             printf '\nobj-y += fingerprint/\n' >> kernel/drivers/input/Makefile
           grep -q "sdm845-xiaomi-mi8-dipper.dtb" kernel/arch/arm64/boot/dts/qcom/Makefile && echo "dtb 已注册" || \
             echo 'dtb-$(CONFIG_ARCH_QCOM) += sdm845-xiaomi-mi8-dipper.dtb' >> kernel/arch/arm64/boot/dts/qcom/Makefile
-          # 触觉震动：PMI8998 SPMI haptics（7.3 主线没有，移植 sdm845-mainline 驱动）
+          # 触觉震动：PMI8998 SPMI haptics（7.4 主线没有，移植 sdm845-mainline 驱动）
           cp -v drivers/input/misc/qcom-spmi-haptics.c kernel/drivers/input/misc/
           grep -q "config INPUT_QCOM_SPMI_HAPTICS" kernel/drivers/input/misc/Kconfig || \
             printf '\nconfig INPUT_QCOM_SPMI_HAPTICS\n\ttristate "Qualcomm SPMI haptics"\n\tdepends on MFD_SPMI_PMIC\n\tselect INPUT_FF_MEMLESS\n\thelp\n\t  PMI8998 SPMI haptics (LRA/ERM) on Xiaomi Mi 8.\n' >> kernel/drivers/input/misc/Kconfig
@@ -122,7 +140,7 @@ jobs:
             printf '\nconfig BCM_GPS_SPI_DRIVER\n\ttristate "Broadcom BCM47755 GPS over SPI"\n\tdepends on SPI\n\thelp\n\t  Broadcom BCM47755 GNSS on Xiaomi Mi 8.\n\nconfig SENSORS_SSC\n\ttristate "Qualcomm SSC sensor timer interface"\n\tdepends on ARCH_QCOM\n\thelp\n\t  Creates /dev/sensors and /dev/ssc for the SLPI sensor HAL.\n' >> kernel/drivers/misc/Kconfig
           grep -q "CONFIG_BCM_GPS_SPI_DRIVER" kernel/drivers/misc/Makefile || \
             printf '\nobj-$(CONFIG_BCM_GPS_SPI_DRIVER) += bcm_gps_spi.o bbd.o\nobj-$(CONFIG_SENSORS_SSC) += sensors_ssc.o\n' >> kernel/drivers/misc/Makefile
-          # 电量计：PMI8998 FG（7.3 主线不认 qcom,pmi8998-fg，用 sdm845 社区补丁的驱动）
+          # 电量计：PMI8998 FG（7.4 主线不认 qcom,pmi8998-fg，用 sdm845 社区补丁的驱动）
           cp -v drivers/power/supply/pmi8998_fg.c kernel/drivers/power/supply/
           grep -q "config BATTERY_PMI8998_FG" kernel/drivers/power/supply/Kconfig || \
             printf '\nconfig BATTERY_PMI8998_FG\n\ttristate "Qualcomm PMI8998 PMIC fuel gauge driver"\n\tdepends on MFD_SPMI_PMIC\n\thelp\n\t  PMI8998 fuel gauge on Xiaomi Mi 8 (dipper).\n' >> kernel/drivers/power/supply/Kconfig
@@ -168,7 +186,6 @@ jobs:
             --enable DM_VERITY \
             --enable DMABUF_HEAPS \
             --enable DMABUF_HEAPS_SYSTEM \
-            --enable QCOM_SMBB \
             --enable QCOM_TSENS \
             --enable QCOM_WDT \
             --enable CFG80211 \
@@ -180,7 +197,7 @@ jobs:
             --enable QCOM_PIL_INFO \
             --enable QCOM_SYSMON \
             --enable QCOM_APCS_IPC \
-            --enable SPMI_PMIC_ARB \
+            --enable SPMI_MSM_PMIC_ARB \
             --enable CHARGER_QCOM_SMB2 \
             --enable TYPEC \
             --enable TYPEC_TCPM \
@@ -195,7 +212,7 @@ jobs:
             --enable BATTERY_PMI8998_FG \
             --enable CHARGER_SMB1355 \
             --enable INV_MPU6050_I2C \
-            --enable INV_MPU6050 \
+            --enable INV_MPU6050_IIO \
             --enable IIO_BUFFER \
             --enable IIO_TRIGGERED_BUFFER \
             --enable AK8975 \
@@ -328,11 +345,11 @@ jobs:
             --enable VIDEO_QCOM_VENUS \
             --enable VIDEOBUF2_DMA_CONTIG \
             --enable PSTORE_RAM \
-            --set-str LOCALVERSION "-MI8-7310"
+            --set-str LOCALVERSION "-MI8-7400"
           make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- olddefconfig
           echo "=== 关键配置确认 ==="
           grep -E "^(CONFIG_(LEDS_CLASS|LEDS_CLASS_MULTICOLOR|LEDS_CLASS_FLASH|LEDS_LM3644|LEDS_QCOM_LPG|LEDS_QCOM_FLASH|INPUT_PM8941_PWRKEY|INPUT_QCOM_SPMI_HAPTICS|VIDEO_OV7251|VIDEO_AK7375|PWM|QCOM_PBS)=|# CONFIG_(LEDS_QCOM_LPG|INPUT_QCOM_SPMI_HAPTICS|VIDEO_OV7251|VIDEO_AK7375) is not set)" .config
-          grep -E "^(CONFIG_(CHARGER_QCOM_SMB2|CHARGER_SMB1355|BATTERY_PMI8998_FG|POWER_SUPPLY|MFD_SPMI_PMIC|IIO|TOUCHSCREEN_STMFTS|EROFS_FS|ANDROID_BINDERFS|ANDROID_BINDER_IPC|DM_VERITY|ATH10K|QCOM_Q6V5_MSS|QCOM_SMBB|LOCALVERSION|DRM_PANEL_SAMSUNG_EA8074|REGULATOR_QCOM_LABIBB|VIDEO_IMX363|SND_SOC_TAS2557|DMABUF_HEAPS|DMABUF_HEAPS_CMA|ION_COMPAT|INPUT_FINGERPRINT)=|# CONFIG_(DRM_PANEL_SAMSUNG_EA8074|REGULATOR_QCOM_LABIBB|VIDEO_IMX363) is not set)" .config
+          grep -E "^(CONFIG_(CHARGER_QCOM_SMB2|CHARGER_SMB1355|BATTERY_PMI8998_FG|POWER_SUPPLY|MFD_SPMI_PMIC|IIO|TOUCHSCREEN_STMFTS|EROFS_FS|ANDROID_BINDERFS|ANDROID_BINDER_IPC|DM_VERITY|ATH10K|QCOM_Q6V5_MSS|CHARGER_QCOM_SMBB|LOCALVERSION|DRM_PANEL_SAMSUNG_EA8074|REGULATOR_QCOM_LABIBB|VIDEO_IMX363|SND_SOC_TAS2557|DMABUF_HEAPS|DMABUF_HEAPS_CMA|ION_COMPAT|INPUT_FINGERPRINT)=|# CONFIG_(DRM_PANEL_SAMSUNG_EA8074|REGULATOR_QCOM_LABIBB|VIDEO_IMX363) is not set)" .config
           echo "=== 音频/蓝牙/WiFi 全链 ==="
           grep -E "^CONFIG_(SOUND|SND|SND_SOC|SND_SOC_SDM845|SND_SOC_QDSP6|SND_SOC_WCD934X|QCOM_APR|SLIMBUS|MFD_WCD934X|SOUNDWIRE|BT|BT_QCA|BT_HCIUART|BT_HCIUART_QCA|ATH10K|ATH10K_PCI|MAC80211|CFG80211)=" .config
           echo "=== 显示/存储/远程处理器 ==="
@@ -342,16 +359,31 @@ jobs:
           echo "=== USB Type-C / PD ==="
           grep -E "^CONFIG_(TYPEC|TYPEC_TCPM|TYPEC_QCOM_PMIC|USB_DWC3|USB_DWC3_DUAL_ROLE|USB_ROLE_SWITCH|USB_CONFIGFS|USB_CONFIGFS_F_FS|REGULATOR_QCOM_USB_VBUS)=" .config || true
 
+      - name: Restore ccache
+        uses: actions/cache@v4
+        with:
+          path: ${{ env.CCACHE_DIR }}
+          key: ccache-${{ env.KERNEL_TAG }}-${{ runner.os }}-${{ hashFiles('.github/workflows/build.yml') }}-${{ github.run_id }}
+          restore-keys: |
+            ccache-${{ env.KERNEL_TAG }}-${{ runner.os }}-
+
       - name: Build Image
         run: |
+          set -o pipefail
           cd kernel
-          make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- Image -j$(nproc) 2>&1 | tee /tmp/build.log | tail -30
+          make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- \
+            CC="ccache aarch64-linux-gnu-gcc" HOSTCC="ccache gcc" \
+            Image -j$(nproc) 2>&1 | tee /tmp/build.log | tail -30
           ls -la arch/arm64/boot/Image
+          ccache -s || true
 
       - name: Build DTB
         run: |
+          set -o pipefail
           cd kernel
-          make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- $DEVICE_DTB 2>&1 | tee /tmp/dtb.log | tail -20
+          make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- \
+            CC="ccache aarch64-linux-gnu-gcc" HOSTCC="ccache gcc" \
+            $DEVICE_DTB 2>&1 | tee /tmp/dtb.log | tail -20
           ls -la arch/arm64/boot/dts/qcom/sdm845-xiaomi-mi8-dipper.dtb
 
       - name: Verify artifacts
@@ -360,7 +392,7 @@ jobs:
           file arch/arm64/boot/Image
           file arch/arm64/boot/dts/qcom/sdm845-xiaomi-mi8-dipper.dtb
           echo "=== Image 版本串 ==="
-          strings arch/arm64/boot/Image 2>/dev/null | grep -m3 -E "7\.3" || true
+          strings arch/arm64/boot/Image 2>/dev/null | grep -m3 -E "7\.4" || true
           echo "=== Image 字节数 ==="
           stat -c %s arch/arm64/boot/Image
           echo "=== 驱动编译进 Image 的符号 ==="
@@ -385,7 +417,7 @@ jobs:
       - name: Upload Image + DTB
         uses: actions/upload-artifact@v4
         with:
-          name: mi8-7310-Image
+          name: mi8-7400-Image
           path: |
             Image_out
             mi8-dipper.dtb

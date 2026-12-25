@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""校验小米8 (dipper) 7.3.10 内核 DTB 里的关键驱动节点。
+"""校验小米8 (dipper) 7.4 内核 DTB 里的关键驱动节点。
 
 用法: python3 scripts/check_dtb.py arch/arm64/boot/dts/qcom/sdm845-xiaomi-mi8-dipper.dtb
 

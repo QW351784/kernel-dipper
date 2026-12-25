@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""校验小米8 7.3.10 Image 内嵌配置与驱动字符串，并审计 DTB 启用节点的驱动覆盖。
+"""校验小米8 7.4 Image 内嵌配置与驱动字符串，并审计 DTB 启用节点的驱动覆盖。
 
 用法:
   python3 scripts/check_image.py <Image> <dtb> <extracted.config>
@@ -56,6 +56,8 @@ REQUIRED_CONFIGS = [
     "VIDEO_S5K3T1", "VIDEO_OV7251", "VIDEO_AK7375",
     "VIDEO_QCOM_VENUS", "VIDEOBUF2_DMA_CONTIG",
     "DRM_MSM",
+    # Android Binder（7.4 主线已移除 C 实现，由仓库 overlay 回补，必须确认编译进 Image）
+    "ANDROID_BINDER_IPC", "ANDROID_BINDERFS",
     # 杂项
     "PSTORE", "PSTORE_RAM", "IKCONFIG", "IKCONFIG_PROC",
 ]

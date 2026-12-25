@@ -1,12 +1,21 @@
 # kernel-dipper
 
-Xiaomi Mi8 (dipper / SDM845) 的 mainline 7.3.10 编译仓库。
+Xiaomi Mi8 (dipper / SDM845) 的 mainline 7.4 编译仓库。
 
-- 基础内核：linux-stable `v7.3.10`（上游 7.3 稳定分支）
-- 设备支持：sdm845-mainline `sdm845/7.1-dev` 的 dipper MR 补丁（在 7.3.10 上尽量应用，DTS 以本仓库 `dts/` 覆盖为准）
+- 基础内核：Linux mainline `v7.4`（kernel.org `linux-7.4.tar.xz`，带 SHA-256 校验）
+- 设备支持：sdm845-mainline `sdm845/7.1-dev` 的 dipper MR 补丁（在 7.4 上尽量应用，DTS 以本仓库 `dts/` 覆盖为准）
+- 构建工具优化：源码包下载替代 git clone、ccache + GitHub Actions 缓存；C Binder 回补，避免引入 Rust 工具链
 - 本仓库 `dts/` 下是修过 DTC 报错后的 DTS 文件，构建时覆盖到内核树
 
 构建方式：GitHub Actions（`ubuntu-24.04` runner）。产物为 `sdm845-xiaomi-mi8-dipper.dtb`。
+
+## 升级到主线 7.4（r14，2026-12-25）
+
+- 基础内核从 `v7.3.10` 升到 Linux mainline `v7.4`，`LOCALVERSION` 改为 `-MI8-7400`，CI 产物名 `mi8-7400-Image`。
+- 7.4 主线移除了 C Binder（`ANDROID_BINDER_IPC` / `ANDROID_BINDERFS`），只保留 Rust Binder。为保持小米 8 Android 用户态的 `binder` / `hwbinder` / `vndbinder` 兼容且不额外引入 rustc/bindgen 工具链，仓库 `drivers/android/` 回补了删除前最后一版 C Binder，并在 CI overlay 时覆盖进内核树。
+- 修正 7.4 变动的配置符号：`SPMI_PMIC_ARB` → `SPMI_MSM_PMIC_ARB`，`INV_MPU6050` → `INV_MPU6050_IIO`，去掉已不存在的 `QCOM_SMBB`（改为审计 `CHARGER_QCOM_SMBB`）。
+- 7.4 没有对应的 GKI/ACK 分支（最新 GKI 为 `android17-6.18`，再往后是计划中的 `android18-7.3`），因此本次是普通 mainline 内核。
+- 构建优化：改用 kernel.org 官方 `.tar.xz`（SHA-256 校验）替代 `git clone --depth=1`；CI 安装 `ccache` 并用 `actions/cache@v4` 缓存 `$GITHUB_WORKSPACE/.ccache`，`make Image` 通过命令行传入 `CC="ccache aarch64-linux-gnu-gcc" HOSTCC="ccache gcc"`。
 
 ## 补齐项（2026-12-20）
 
