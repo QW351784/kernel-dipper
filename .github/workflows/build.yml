@@ -359,8 +359,11 @@ jobs:
           echo "=== USB Type-C / PD ==="
           grep -E "^CONFIG_(TYPEC|TYPEC_TCPM|TYPEC_QCOM_PMIC|USB_DWC3|USB_DWC3_DUAL_ROLE|USB_ROLE_SWITCH|USB_CONFIGFS|USB_CONFIGFS_F_FS|REGULATOR_QCOM_USB_VBUS)=" .config || true
 
+      - name: Prepare ccache directory
+        run: mkdir -p "$CCACHE_DIR"
+
       - name: Restore ccache
-        uses: actions/cache@v4
+        uses: actions/cache/restore@v4
         with:
           path: ${{ env.CCACHE_DIR }}
           key: ccache-${{ env.KERNEL_TAG }}-${{ runner.os }}-${{ hashFiles('.github/workflows/build.yml') }}-${{ github.run_id }}
@@ -376,6 +379,13 @@ jobs:
             Image -j$(nproc) 2>&1 | tee /tmp/build.log | tail -30
           ls -la arch/arm64/boot/Image
           ccache -s || true
+
+      - name: Save ccache
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ env.CCACHE_DIR }}
+          key: ccache-${{ env.KERNEL_TAG }}-${{ runner.os }}-${{ hashFiles('.github/workflows/build.yml') }}-${{ github.run_id }}
 
       - name: Build DTB
         run: |
