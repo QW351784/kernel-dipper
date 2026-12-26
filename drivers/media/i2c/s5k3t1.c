@@ -1195,7 +1195,7 @@ static int sns_init_state(struct v4l2_subdev *sd, struct v4l2_subdev_state *stat
 		},
 	};
 
-	sns_set_pad_format(sd, state, &fmt);
+	sns_set_pad_format(sd, NULL, state, &fmt);
 	return 0;
 }
 
