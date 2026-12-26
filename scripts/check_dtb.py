@@ -187,9 +187,11 @@ def main():
           f"{wifi['path']} status={status(wifi)}" if wifi else "未找到")
     if wifi:
         for prop in ("vdd-0.8-cx-mx-supply", "vdd-1.8-xo-supply",
-                     "vdd-1.3-rfa-supply", "vdd-3.3-ch0-supply",
-                     "qcom,snoc-host-cap-skip-quirk"):
+                     "vdd-1.3-rfa-supply", "vdd-3.3-ch0-supply"):
             ck.expect_prop(wifi, prop)
+        ck.ok("qcom,snoc-host-cap-skip-quirk" in wifi["props"],
+              "wifi qcom,snoc-host-cap-skip-quirk 属性存在（布尔属性）",
+              str("qcom,snoc-host-cap-skip-quirk" in wifi["props"]))
     bt = ck.find_compat("qcom,wcn3990-bt")
     ck.ok(bt is not None and status(bt) == "okay",
           "bluetooth qcom,wcn3990-bt status=okay",
