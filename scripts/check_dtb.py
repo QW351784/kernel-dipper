@@ -718,9 +718,10 @@ def main():
         if n:
             ck.expect_prop(n, "vcc-supply")
             if label == "dipper_rear_eeprom":
-                ck.ok("nvmem-layout" in n["props"],
-                      f"camera EEPROM {label} 含 nvmem-layout",
-                      n["path"])
+                layout = ck.find_path(n["path"] + "/nvmem-layout")
+                ck.ok(layout is not None,
+                      f"camera EEPROM {label} 含 nvmem-layout 子节点",
+                      layout["path"] if layout else n["path"])
 
     print(f"\n结果: {ck.passed} 项通过, {ck.failed} 项失败")
     sys.exit(1 if ck.failed else 0)
