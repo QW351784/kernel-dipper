@@ -391,6 +391,11 @@ def main():
         if n:
             g = u32s(n, "gpio")
             ck.ok(len(g) == 3 and g[1] == pin, f"{node_name} gpio={pin}", str(g))
+            if node_name == "cam-iovdd-regulator":
+                ck.expect_prop(n, "pinctrl-0")
+                ck.expect_value(slist(n, "pinctrl-names") == ["default"],
+                                "cam-iovdd-regulator pinctrl-names=default",
+                                str(slist(n, "pinctrl-names")))
     tas = ck.find_compat("ti,tas2557")
     ck.ok(tas is not None, "TAS2557 外放节点存在",
           tas["path"] if tas else "未找到")

@@ -1,0 +1,156 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-only
+# 小米 8（dipper）Linux 7.4 运行时诊断收集脚本（只读，不修改系统状态）。
+# 用法：sh scripts/collect-dipper-diag.sh [输出文件]
+# 默认写到当前目录 dipper-diag.txt；刷机后在设备上运行并把文件回传即可。
+
+OUT="$1"
+if [ -z "$OUT" ]; then
+	OUT="dipper-diag-$(date +%Y%m%d-%H%M%S).txt"
+fi
+
+printf 'collecting dipper diagnostics -> %s\n' "$OUT" >&2
+exec >"$OUT" 2>&1
+
+echo "===== Dipper diagnostics ====="
+date 2>/dev/null || true
+
+echo
+echo "===== kernel / cmdline ====="
+uname -a 2>/dev/null
+cat /proc/version 2>/dev/null
+echo "--- /proc/cmdline ---"
+cat /proc/cmdline 2>/dev/null
+echo "--- model ---"
+for m in /proc/device-tree/model /sys/firmware/devicetree/base/model; do
+	[ -r "$m" ] && tr '\0' '\n' < "$m"
+done
+
+echo
+echo "===== dmesg (filtered) ====="
+dmesg 2>/dev/null | grep -Ei \
+	'dipper|eeprom|nvmem|camss|cci|imx363|s5k3|ov7251|bu63164|bu64753|ak7372|tas2557|wcd9340|tmd2725|ak09918|bmp2|icm20690|inv-mpu|thermal|pm8998|pmi8998|smb1355|ath10k|wcn3990|bluetooth|qcom-q6v5|remoteproc|modem|rmtfs|qrtr|ipa|dwc3|typec|ucsi|ucsi-pmic|usb|ufs|drm|panel|stmfts|fpc1020|goodix|nxp-nci|bcm4775|gps|adreno|msm|spmi|adc' \
+	2>/dev/null || true
+
+echo
+echo "===== remoteproc ====="
+for r in /sys/class/remoteproc/remoteproc*; do
+	[ -d "$r" ] || continue
+	echo "--- $r ---"
+	for f in name state firmware; do
+		[ -r "$r/$f" ] && echo "$f: $(cat "$r/$f" 2>/dev/null)"
+	done
+done
+
+echo
+echo "===== nvmem / camera EEPROM ====="
+ls -l /sys/bus/nvmem/devices/ 2>/dev/null || true
+for d in /sys/bus/nvmem/devices/*; do
+	[ -d "$d" ] || continue
+	name="$(cat "$d/name" 2>/dev/null)"
+	size="$(cat "$d/size" 2>/dev/null)"
+	echo "--- $d name=${name:-?} size=${size:-?} ---"
+	if [ -r "$d/nvmem" ]; then
+		if command -v timeout >/dev/null 2>&1; then
+			timeout 2 head -c 16 "$d/nvmem" 2>/dev/null | od -An -tx1 2>/dev/null
+		else
+			head -c 16 "$d/nvmem" 2>/dev/null | od -An -tx1 2>/dev/null
+		fi
+	fi
+done
+
+echo
+echo "===== media / video nodes ====="
+ls -l /dev/media* /dev/video* 2>/dev/null || true
+for v in /sys/class/video4linux/video*; do
+	[ -d "$v" ] || continue
+	echo "$v: $(cat "$v/name" 2>/dev/null)"
+done
+
+echo
+echo "===== i2c / spi devices ====="
+ls -l /sys/bus/i2c/devices/ 2>/dev/null || true
+for d in /sys/bus/i2c/devices/*; do
+	[ -d "$d" ] || continue
+	[ -r "$d/name" ] && echo "i2c $(basename "$d"): $(cat "$d/name" 2>/dev/null)"
+done
+ls -l /sys/bus/spi/devices/ 2>/dev/null || true
+for d in /sys/bus/spi/devices/*; do
+	[ -d "$d" ] || continue
+	[ -r "$d/modalias" ] && echo "spi $(basename "$d"): $(cat "$d/modalias" 2>/dev/null)"
+done
+ls -l /dev/spidev* 2>/dev/null || true
+
+echo
+echo "===== IIO sensors ====="
+for d in /sys/bus/iio/devices/iio:device*; do
+	[ -d "$d" ] || continue
+	echo "--- $d ---"
+	for f in name sampling_frequency in_accel_x_raw in_anglvel_x_raw in_magn_x_raw in_pressure_input in_illuminance_input in_proximity_nearlevel; do
+		[ -r "$d/$f" ] && echo "$f: $(cat "$d/$f" 2>/dev/null)"
+	done
+done
+
+echo
+echo "===== thermal ====="
+for z in /sys/class/thermal/thermal_zone*; do
+	[ -d "$z" ] || continue
+	echo "$(basename "$z"): type=$(cat "$z/type" 2>/dev/null) temp=$(cat "$z/temp" 2>/dev/null)"
+done
+for c in /sys/class/thermal/cooling_device*; do
+	[ -d "$c" ] || continue
+	echo "$(basename "$c"): type=$(cat "$c/type" 2>/dev/null) cur=$(cat "$c/cur_state" 2>/dev/null) max=$(cat "$c/max_state" 2>/dev/null)"
+done
+
+echo
+echo "===== power supply ====="
+for p in /sys/class/power_supply/*; do
+	[ -d "$p" ] || continue
+	echo "--- $p ---"
+	for f in type status online present voltage_now current_now power_now capacity charge_full charge_full_design; do
+		[ -r "$p/$f" ] && echo "$f: $(cat "$p/$f" 2>/dev/null)"
+	done
+done
+
+echo
+echo "===== backlight / leds ====="
+for b in /sys/class/backlight/*; do
+	[ -d "$b" ] || continue
+	echo "$(basename "$b"): brightness=$(cat "$b/brightness" 2>/dev/null) max=$(cat "$b/max_brightness" 2>/dev/null)"
+done
+for l in /sys/class/leds/*; do
+	[ -d "$l" ] || continue
+	echo "$(basename "$l"): trigger=$(cat "$l/trigger" 2>/dev/null) brightness=$(cat "$l/brightness" 2>/dev/null)"
+done
+
+echo
+echo "===== audio ====="
+cat /proc/asound/cards 2>/dev/null || true
+cat /proc/asound/pcm 2>/dev/null || true
+for c in /sys/class/sound/card*; do
+	[ -d "$c" ] || continue
+	echo "--- $c ---"
+	ls -l "$c" 2>/dev/null | head -40
+done
+
+echo
+echo "===== input / fingerprint ====="
+grep -E 'Name=|Handlers=' /proc/bus/input/devices 2>/dev/null || true
+ls -l /dev/input 2>/dev/null || true
+ls -l /dev/fpc* /dev/goodix* /sys/class/fingerprint* 2>/dev/null || true
+
+echo
+echo "===== network / bluetooth ====="
+for n in /sys/class/net/*; do
+	[ -d "$n" ] || continue
+	echo "$(basename "$n"): address=$(cat "$n/address" 2>/dev/null) operstate=$(cat "$n/operstate" 2>/dev/null)"
+done
+ls -l /sys/class/bluetooth 2>/dev/null || true
+
+echo
+echo "===== interrupts (soc buses) ====="
+grep -Ei 'geni|qup|i2c|spi|cci|tlmm|thermal|cam|venus|adsp|cdsp|mss|ipa' /proc/interrupts 2>/dev/null | head -100 || true
+
+echo
+echo "===== done ====="
+printf 'diagnostics saved to %s\n' "$OUT" >&2

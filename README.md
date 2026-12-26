@@ -9,6 +9,16 @@ Xiaomi Mi8 (dipper / SDM845) 的 mainline 7.4 编译仓库。
 
 构建方式：GitHub Actions（`ubuntu-24.04` runner）。产物为 `sdm845-xiaomi-mi8-dipper.dtb`。
 
+## 收尾 EEPROM 供电引脚复用、补充 modem/SLPI/speaker-id 文档与实机诊断脚本（r26，2026-12-27）
+
+- 修正 r25 共享 EEPROM 的潜在上电隐患：`cam_iovdd` 的 GPIO75 之前只由 camera sensor 节点的 `cam_pwr_default` 配置为 GPIO；如果 EEPROM 在 sensor 绑定前被读取，GPIO 功能未选中，固定稳压器的 `regulator_enable()` 无法拉高 TLMM75。r26 新增专用 `cam_iovdd_default` pinctrl 状态并挂到 `cam_iovdd` 固定稳压器节点自身，保证 GPIO75 在 EEPROM/sensor 绑定前已处于 GPIO 功能；`check_dtb.py` 同步断言 `cam-iovdd-regulator` 的 `pinctrl-names=default` 与 `pinctrl-0`。
+- 复核原厂 `dipper-p0-camera-sensor-mtp.dtsi` 后确认：后摄主 EEPROM（`eeprom_rear`）与后摄辅助 EEPROM（`eeprom_rear_aux`）在 board 55 上都写 CCI0 7-bit `0x50`（slave-addr `0xa0`），且供电都只有共享的 `camera_viodd_ldo`、都挂 MCLK0、GPIO13，没有任何独立复位/使能脚可区分；因此不能通过增加第二 I2C 客户端访问辅助 EEPROM，保持“只注册一个 0x50 主摄 EEPROM”，并在 DTS 注释和文档中记录该硬件限制。
+- 新增 `docs/modem-userspace.md`：说明 MSS remoteproc 需要的 `mba.mbn`、`modem.mdt`（或单文件 `modem.mbn` 重命名为 `modem.mdt`）、`wlanmdsp.mbn`、`modemr.jsn`/`modemuw.jsn`，以及 `rmtfs`、`tqftpserv`、`qrtr-ns` 用户态服务和 Android/非 Android 部署与检查命令；同时记录 `firmware_class.path=/vendor/firmware_mnt/image` 的方式。
+- 新增 `docs/audio-speaker-id.md`：明确原厂 `audio,speaker-id` 的 GPIO27 与 SPI2（ICM20690）的 QUP2 GPIO27-30 硬件冲突；当前保留 SPI2，TAS2557 主线驱动不依赖 speaker-id/IRQ 即可播放，缺少的 `ti/tas2557/tas2557_cal.bin` 只是可选校准（缺失只打印 warning），未来可通过校准文件代替 GPIO27 检测。
+- 新增 `docs/slpi-evaluation.md`：评估 SLPI 启用条件，结论为保持 `&slpi_pas` disabled，避免 SLPI 复位/占用 AP 直连的 i2c1（TMD2725/AK09918/BMP285）与 spi2（ICM20690）传感器总线；同时修正 DTS 中 “传感器走 i2c6” 的过时注释。
+- 新增只读实机诊断脚本 `scripts/collect-dipper-diag.sh`：刷机后采集内核版本/cmdline、dmesg 关键驱动日志、remoteproc 状态、nvmem EEPROM 名称/容量与首 16 字节、media/video 节点、i2c/spi 设备、IIO 传感器、thermal/cooling、power_supply、背光/LED、声卡、input/指纹、网络/蓝牙与相关中断，输出单个文本便于回传定位实机问题。
+- 本版不新增内核配置符号或 compatible 字符串，CI 的 `check_image.py` 仍校验 125 个 config、54 个 compatible、1046 个 DTB 节点；`check_dtb.py` 增加 cam_iovdd pinctrl 断言（Goodix/FPC DTB 检查项各 +2）。
+
 ## 以共享地址方式接回前摄/IR 相机 EEPROM（r25，2026-12-27）
 
 - 保留原有 `xiaomi,dipper-rear-eeprom` i2c 驱动用于 CCI0 0x50 的主摄 EEPROM；`dipper-eeprom.c` 新增 `xiaomi,dipper-shared-eeprom` 平台驱动，专门处理与 sensor 同 7-bit 地址的前摄（CCI0 0x2d / S5K3T1）和 IR（CCI1 0x60 / OV7251）EEPROM。

@@ -274,6 +274,8 @@
 		enable-active-high;
 		startup-delay-us = <1000>;
 		vin-supply = <&vreg_bob>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&cam_iovdd_default>;
 	};
 
 	cam0_vana_1p8: cam0-vana-1p8-regulator {
@@ -1241,9 +1243,11 @@
 
 	/* Mi 8 的外放是 TI TAS2557（单颗，I2C 0x4c）。
 	 * 原厂 4.9 驱动不能直接搬到 7.4，这里用主线化的 component 驱动；
-	 * reset 是 tlmm76。原厂 DTS 把 IRQ 写成 tlmm30，但 SPI2（ICM20690）
-	 * 的 QUP2 四根引脚就是 GPIO27-30，且本驱动从不使用该 IRQ，故不占用
-	 * GPIO30，留给 spi2 使用。
+	 * reset 是 tlmm76。原厂 DTS 把 IRQ 写成 tlmm30、speaker-id 写成
+	 * tlmm27，但 SPI2（ICM20690）的 QUP2 四根引脚就是 GPIO27-30：
+	 * 本驱动不使用 IRQ，也不需要 speaker-id 才能播放（仅影响可选校准
+	 * 选择），故不占用 GPIO27/30，全部留给 spi2。详见
+	 * docs/audio-speaker-id.md。
 	 */
 	tas2557: speaker-amp@4c {
 		compatible = "ti,tas2557";
@@ -1809,6 +1813,18 @@
 			pins = "gpio133";
 			function = "gpio";
 			output-low;
+			bias-disable;
+		};
+	};
+
+	/* EEPROM 直读路径在 sensor 休眠时单独使能 cam_iovdd；固定稳压器节点
+	 * 自己带 pinctrl，保证 GPIO75 在任何 camera sensor 绑定前就已复用为 GPIO。
+	 */
+	cam_iovdd_default: cam-iovdd-default-state {
+		vio {
+			pins = "gpio75";
+			function = "gpio";
+			drive-strength = <2>;
 			bias-disable;
 		};
 	};
@@ -2444,8 +2460,9 @@
 	firmware-name = "slpi.mbn";
 	/*
 	 * 与 taygoth 真机 port 一致先保持关闭：主线没有用户态 SLPI/QMI 传感器
-	 * 消费链路，加载 SLPI 反而可能占用/复位传感器 I2C 总线，导致下面直连的
-	 * ICM20690/AK09918/BMP285 无法 probe。加速度计/磁力计/气压计走 i2c6 直连。
+	 * 消费链路，加载 SLPI 反而可能占用/复位传感器 I2C/SPI 总线，导致下面
+	 * 直连在 i2c1 的 AK09918/BMP285/TMD2725 和 spi2 的 ICM20690 无法 probe。
+	 * 详见 docs/slpi-evaluation.md。
 	 */
 	status = "disabled";
 };
