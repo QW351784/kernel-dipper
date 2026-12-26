@@ -17,7 +17,7 @@ Xiaomi Mi8 (dipper / SDM845) 的 mainline 7.4 编译仓库。
 - 新增 `docs/audio-speaker-id.md`：明确原厂 `audio,speaker-id` 的 GPIO27 与 SPI2（ICM20690）的 QUP2 GPIO27-30 硬件冲突；当前保留 SPI2，TAS2557 主线驱动不依赖 speaker-id/IRQ 即可播放，缺少的 `ti/tas2557/tas2557_cal.bin` 只是可选校准（缺失只打印 warning），未来可通过校准文件代替 GPIO27 检测。
 - 新增 `docs/slpi-evaluation.md`：评估 SLPI 启用条件，结论为保持 `&slpi_pas` disabled，避免 SLPI 复位/占用 AP 直连的 i2c1（TMD2725/AK09918/BMP285）与 spi2（ICM20690）传感器总线；同时修正 DTS 中 “传感器走 i2c6” 的过时注释。
 - 新增只读实机诊断脚本 `scripts/collect-dipper-diag.sh`：刷机后采集内核版本/cmdline、dmesg 关键驱动日志、remoteproc 状态、nvmem EEPROM 名称/容量与首 16 字节、media/video 节点、i2c/spi 设备、IIO 传感器、thermal/cooling、power_supply、背光/LED、声卡、input/指纹、网络/蓝牙与相关中断，输出单个文本便于回传定位实机问题。
-- 本版不新增内核配置符号或 compatible 字符串，CI 的 `check_image.py` 仍校验 125 个 config、54 个 compatible、1046 个 DTB 节点；`check_dtb.py` 增加 cam_iovdd pinctrl 断言（Goodix/FPC DTB 检查项各 +2）。
+- 本版不新增内核配置符号或 compatible 字符串，CI 的 `check_image.py` 仍校验 125 个 config、54 个 compatible、1048 个 DTB 节点；`check_dtb.py` 增加 cam_iovdd pinctrl 断言（Goodix/FPC DTB 检查项各 +2）。
 
 ## 以共享地址方式接回前摄/IR 相机 EEPROM（r25，2026-12-27）
 
