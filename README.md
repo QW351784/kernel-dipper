@@ -9,6 +9,12 @@ Xiaomi Mi8 (dipper / SDM845) 的 mainline 7.4 编译仓库。
 
 构建方式：GitHub Actions（`ubuntu-24.04` runner）。产物为 `sdm845-xiaomi-mi8-dipper.dtb`。
 
+## 为执行器/OIS/显示/指纹稳压器自身绑定 pinctrl（r27，2026-12-27）
+
+- 延续 r26 的“稳压器自身先设 GPIO 复用”修复，排查全部 TLMM GPIO 固定稳压器后补齐仍依赖消费者节点 pinctrl 的 5 路：主摄/副摄 VCM 供电 `actuator_rear_reg`（TLMM26）、`actuator_rear_aux_reg`（TLMM21）、主摄 OIS 供电 `camera_ois_reg`（TLMM50）、显示/触摸 VDDIO `disp_vddio_vreg`（TLMM23）、指纹供电 `fp_vdd_vreg`（TLMM94）。这些稳压器可能在对应 sensor 绑定前（BU64753/AK7372/BU63164 探测、`regulator-boot-on` 上电）被使能，若 GPIO 复用尚未设成 GPIO，固定稳压器的 `regulator_enable()` 无法真正拉高使能脚；FPC 指纹 DTB 关闭 Goodix 节点时 `fp_default` 也不会被应用。
+- 新增 3 个 pinctrl 状态：`cam_act_default`（`gpio26`、`gpio21`、`gpio50`）、`disp_vddio_default`（`gpio23`）、`fp_vdd_default`（`gpio94`），分别挂到上述 5 个固定稳压器节点自身；同时把 `fp_default` 收窄为 `gpio37`、`gpio79`（复位/中断），避免同一 GPIO94 被两个设备重复申请。
+- `check_dtb.py` 扩展稳压器断言：`camera-ois-regulator`、`actuator-rear-regulator`、`actuator-rear-aux-regulator`、`disp-vddio-regulator`、`fp-vdd-regulator` 均要求 `pinctrl-names=default` 与 `pinctrl-0`，并校验 4 个 pinctrl 状态节点及引脚集合。DTB 节点数相应由 1048 增至 1051；不新增内核配置符号或 compatible 字符串。
+
 ## 收尾 EEPROM 供电引脚复用、补充 modem/SLPI/speaker-id 文档与实机诊断脚本（r26，2026-12-27）
 
 - 修正 r25 共享 EEPROM 的潜在上电隐患：`cam_iovdd` 的 GPIO75 之前只由 camera sensor 节点的 `cam_pwr_default` 配置为 GPIO；如果 EEPROM 在 sensor 绑定前被读取，GPIO 功能未选中，固定稳压器的 `regulator_enable()` 无法拉高 TLMM75。r26 新增专用 `cam_iovdd_default` pinctrl 状态并挂到 `cam_iovdd` 固定稳压器节点自身，保证 GPIO75 在 EEPROM/sensor 绑定前已处于 GPIO 功能；`check_dtb.py` 同步断言 `cam-iovdd-regulator` 的 `pinctrl-names=default` 与 `pinctrl-0`。

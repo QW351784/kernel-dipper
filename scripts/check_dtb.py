@@ -377,7 +377,12 @@ def main():
         rst = u32s(n, "reset-gpios") if n else []
         ck.ok(n is not None and len(rst) == 3 and rst[1] == pin,
               f"{compat} reset-gpios=TLMM{pin}", str(rst) if n else "未找到")
-    # p0 / board 55 摄像头供电引脚
+    # p0 / board 55 摄像头与显示/指纹供电引脚
+    must_pinctrl = {
+        "cam-iovdd-regulator", "camera-ois-regulator",
+        "actuator-rear-regulator", "actuator-rear-aux-regulator",
+        "disp-vddio-regulator", "fp-vdd-regulator",
+    }
     for node_name, pin in [
         ("camera-vdig-ldo-regulator", 99), ("cam-iovdd-regulator", 75),
         ("cam0-avdd-regulator", 40), ("cam0-dvdd-regulator", 11),
@@ -385,17 +390,30 @@ def main():
         ("cam1-dvdd-regulator", 39), ("cam1-vio-regulator", 36),
         ("cam2-avdd-regulator", 80), ("cam2-dvdd-regulator", 9),
         ("ir-vana-regulator", 44), ("camera-ir-ldo-regulator", 22),
-        ("camera-ois-regulator", 50),
+        ("camera-ois-regulator", 50), ("actuator-rear-regulator", 26),
+        ("actuator-rear-aux-regulator", 21), ("disp-vddio-regulator", 23),
+        ("fp-vdd-regulator", 94),
     ]:
         n = ck.expect_node(node_name, path="/" + node_name)
         if n:
             g = u32s(n, "gpio")
             ck.ok(len(g) == 3 and g[1] == pin, f"{node_name} gpio={pin}", str(g))
-            if node_name == "cam-iovdd-regulator":
+            if node_name in must_pinctrl:
                 ck.expect_prop(n, "pinctrl-0")
                 ck.expect_value(slist(n, "pinctrl-names") == ["default"],
-                                "cam-iovdd-regulator pinctrl-names=default",
+                                f"{node_name} pinctrl-names=default",
                                 str(slist(n, "pinctrl-names")))
+    for state_node, want_pins in [
+        ("cam-iovdd-default-state", {"gpio75"}),
+        ("cam-act-default-state", {"gpio26", "gpio21", "gpio50"}),
+        ("disp-vddio-default-state", {"gpio23"}),
+        ("fp-vdd-default-state", {"gpio94"}),
+    ]:
+        st = ck.expect_node(state_node, path="/" + state_node)
+        if st:
+            pins = set(slist(st, "pins"))
+            ck.ok(want_pins <= pins, f"{state_node} pins={','.join(sorted(want_pins))}",
+                  str(sorted(pins)))
     tas = ck.find_compat("ti,tas2557")
     ck.ok(tas is not None, "TAS2557 外放节点存在",
           tas["path"] if tas else "未找到")

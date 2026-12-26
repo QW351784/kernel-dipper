@@ -238,6 +238,8 @@
 		regulator-max-microvolt = <1800000>;
 		gpio = <&tlmm 23 GPIO_ACTIVE_HIGH>;
 		vin-supply = <&vph_pwr>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&disp_vddio_default>;
 	};
 
 	/*
@@ -404,6 +406,8 @@
 		enable-active-high;
 		startup-delay-us = <1000>;
 		vin-supply = <&vreg_bob>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&cam_act_default>;
 	};
 
 	actuator_rear_aux_reg: actuator-rear-aux-regulator {
@@ -415,6 +419,8 @@
 		enable-active-high;
 		startup-delay-us = <1000>;
 		vin-supply = <&vreg_bob>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&cam_act_default>;
 	};
 
 	/* 主摄 OIS 供电：TLMM50，2.8V，官方 camera_ois_regulator */
@@ -427,6 +433,8 @@
 		gpio = <&tlmm 50 GPIO_ACTIVE_HIGH>;
 		enable-active-high;
 		vin-supply = <&vreg_bob>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&cam_act_default>;
 	};
 
 	battery: battery {
@@ -454,6 +462,8 @@
 		enable-active-high;
 		regulator-boot-on;
 		vin-supply = <&vph_pwr>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&fp_vdd_default>;
 	};
 
 	/*
@@ -1829,6 +1839,14 @@
 		};
 	};
 
+	/* 执行器与主摄 OIS 供电使能：TLMM26 / TLMM21 / TLMM50 */
+	cam_act_default: cam-act-default-state {
+		pins = "gpio26", "gpio21", "gpio50";
+		function = "gpio";
+		drive-strength = <2>;
+		bias-disable;
+	};
+
 	cam_pwr_default: cam-pwr-default-state {
 		vdig0 {
 			pins = "gpio99";
@@ -1992,6 +2010,14 @@
 	// };
 
 	/* 触摸屏引脚（取自官方 dipper-p0-pinctrl.dtsi / taygoth 真机）：IRQ=gpio31, RESET=gpio32 */
+	/* 显示/触摸 VDDIO 使能：TLMM23 */
+	disp_vddio_default: disp-vddio-default-state {
+		pins = "gpio23";
+		function = "gpio";
+		drive-strength = <2>;
+		bias-disable;
+	};
+
 	ts_active: ts-active-state {
 		pins = "gpio31", "gpio32";
 		function = "gpio";
@@ -2021,9 +2047,17 @@
 		bias-disable;
 	};
 
-	/* Goodix 指纹：RESET=gpio37, IRQ=gpio79, FP_VDD_EN=gpio94 */
+	/* Goodix 指纹：RESET=gpio37, IRQ=gpio79；FP_VDD_EN=gpio94 由 fp_vdd_vreg 自己配置 */
 	fp_default: fp-default-state {
-		pins = "gpio37", "gpio79", "gpio94";
+		pins = "gpio37", "gpio79";
+		function = "gpio";
+		drive-strength = <2>;
+		bias-disable;
+	};
+
+	/* 指纹供电使能：TLMM94（FPC 机型不启用 Goodix 节点时也要先设复用） */
+	fp_vdd_default: fp-vdd-default-state {
+		pins = "gpio94";
 		function = "gpio";
 		drive-strength = <2>;
 		bias-disable;
