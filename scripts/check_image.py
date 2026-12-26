@@ -29,6 +29,7 @@ REQUIRED_CONFIGS = [
     "REGULATOR_QCOM_RPMH", "REGULATOR_QCOM_SPMI", "REGULATOR_QCOM_REFGEN",
     "RESET_QCOM_PDC", "POWER_RESET_QCOM_PON", "QCOM_COINCELL", "QCOM_SPM",
     "NVMEM_QCOM_QFPROM", "NVMEM_REBOOT_MODE",
+    "NVMEM_LAYOUTS", "DIPPER_CAMERA_EEPROM",
     # PMIC / ADC / RTC / 随机数
     "QCOM_SPMI_ADC5", "QCOM_SPMI_ADC_TM5", "QCOM_SPMI_TEMP_ALARM",
     "QCOM_SPMI_VADC", "QCOM_VADC_COMMON", "QCOM_SPMI_RRADC",
@@ -57,6 +58,7 @@ REQUIRED_CONFIGS = [
     "INPUT_QCOM_SPMI_HAPTICS", "LEDS_LM3644",
     # 摄像头 / 显示 / 视频
     "VIDEO_QCOM_CAMSS", "V4L2_CCI_I2C", "VIDEO_IMX363", "VIDEO_BU63164",
+    "VIDEO_BU64753",
     "VIDEO_S5K3M3", "VIDEO_S5K3T1", "VIDEO_OV7251", "VIDEO_AK7375",
     # OIS 固件内嵌（不再依赖目标系统 /lib/firmware）
     "FW_LOADER",
@@ -87,7 +89,8 @@ REQUIRED_COMPAT_STRINGS = [
     "qcom,spmi-haptics", "qcom,pm8941-resin", "qcom,pmi8998-typec",
     "qcom,pm8150b-vbus-reg", "qcom,smb1355", "fpc,fpc1020",
     "amstaos,tmd2725", "asahi-kasei,ak09918", "bosch,bmp285",
-    "invensense,icm20690", "rohm,bu63164",
+    "invensense,icm20690", "rohm,bu63164", "rohm,bu64753",
+    "xiaomi,dipper-rear-eeprom", "fixed-layout",
 ]
 
 # DTB 通用节点/架构伪 compatible：本来就没有同名驱动字符串。

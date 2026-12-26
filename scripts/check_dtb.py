@@ -257,9 +257,50 @@ def main():
         ck.expect_value(u32s(ois, "clock-frequency") == [24000000],
                         "BU63164 OIS clock-frequency=24MHz",
                         str(u32s(ois, "clock-frequency")))
-        ck.expect_value(sval(ois, "firmware-name") == "dipper_ois",
-                        "BU63164 OIS firmware-name=dipper_ois",
-                        sval(ois, "firmware-name"))
+        ck.expect_prop(ois, "nvmem-cells")
+        ck.expect_value(slist(ois, "nvmem-cell-names") == ["module-vendor"],
+                        "BU63164 OIS nvmem-cell-names=module-vendor",
+                        str(slist(ois, "nvmem-cell-names")))
+        ck.expect_value("firmware-name" not in ois["props"],
+                        "BU63164 OIS 未写死 firmware-name（按模组自动选择）",
+                        sval(ois, "firmware-name") or "无")
+    eeprom = ck.expect_node("rear camera EEPROM", compat="xiaomi,dipper-rear-eeprom")
+    if eeprom:
+        ck.expect_value("/i2c-bus@0/" in eeprom["path"] and
+                        u32s(eeprom, "reg") == [0x50],
+                        "主摄 EEPROM 挂在 CCI0 地址 0x50",
+                        f"{eeprom['path']} reg={u32s(eeprom, 'reg')}")
+        ck.expect_value("read-only" in eeprom["props"],
+                        "主摄 EEPROM read-only", "read-only 缺失")
+        ck.expect_prop(eeprom, "vcc-supply")
+        ck.expect_value(u32s(eeprom, "size") == [8192],
+                        "主摄 EEPROM size=8192",
+                        str(u32s(eeprom, "size")))
+        layout = ck.find_path("/nvmem-layout")
+        ck.ok(layout is not None and
+              sval(layout, "compatible") == "fixed-layout",
+              "主摄 EEPROM nvmem-layout fixed-layout",
+              layout["path"] if layout else "未找到")
+        cal = ck.find_path("/nvmem-layout/calibration@1eb0")
+        ck.ok(cal is not None and u32s(cal, "reg") == [0x1eb0, 0x3c],
+              "BU64753 校准 cell = 0x1eb0 长度 60",
+              str(u32s(cal, "reg")) if cal else "未找到")
+        vendor = ck.find_path("/nvmem-layout/vendor-id@1")
+        ck.ok(vendor is not None and u32s(vendor, "reg") == [1, 1],
+              "相机模组 vendor-id cell = offset 1 长度 1",
+              str(u32s(vendor, "reg")) if vendor else "未找到")
+    vcm = ck.expect_node("VCM rohm,bu64753", compat="rohm,bu64753")
+    if vcm:
+        ck.expect_value("/i2c-bus@0/" in vcm["path"] and
+                        u32s(vcm, "reg") == [0x76],
+                        "BU64753 挂在 CCI0 地址 0x76",
+                        f"{vcm['path']} reg={u32s(vcm, 'reg')}")
+        ck.expect_prop(vcm, "vcc-supply")
+        ck.expect_prop(vcm, "vio-supply")
+        ck.expect_prop(vcm, "nvmem-cells")
+        ck.expect_value(slist(vcm, "nvmem-cell-names") == ["calibration"],
+                        "BU64753 nvmem-cell-names=calibration",
+                        str(slist(vcm, "nvmem-cell-names")))
     camss = ck.find_path("/camss@acb3000")
     ck.ok(camss is not None and status(camss) == "okay", "camss status=okay",
           camss["path"] if camss else "未找到")

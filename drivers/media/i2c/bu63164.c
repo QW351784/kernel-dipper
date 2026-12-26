@@ -35,6 +35,7 @@
 #include <linux/minmax.h>
 #include <linux/module.h>
 #include <linux/mutex.h>
+#include <linux/nvmem-consumer.h>
 #include <linux/property.h>
 #include <linux/regmap.h>
 #include <linux/regulator/consumer.h>
@@ -83,6 +84,8 @@ struct bu63164 {
 	struct clk *clk;
 	struct mutex lock;		/* protects power/firmware state and I2C */
 	char firmware_name[64];
+	bool firmware_explicit;
+	bool module_detected;
 	u32 clock_frequency;
 	bool powered;
 	bool firmware_loaded;
@@ -331,6 +334,59 @@ static int bu63164_apply_init_table(struct bu63164 *ois)
 				 BU63164_EQCTL_SERVO_ONLY);
 }
 
+/*
+ * Mi 8 uses two rear camera module vendors: SEMCO (0x14/other) with
+ * dipper_ois firmware and LITEON (EEPROM vendor ID 0x15) with
+ * dipper_ois_liteon firmware.  Read the vendor byte from the rear camera
+ * EEPROM (dipper-rear-eeprom nvmem provider) on first enable unless the DT
+ * pinned a firmware-name explicitly.  Returns -EPROBE_DEFER when the EEPROM
+ * provider or fixed-layout cells are not ready yet, so the caller retries
+ * instead of silently loading the SEMCO firmware on a LITEON module.
+ */
+static int bu63164_detect_module(struct bu63164 *ois)
+{
+	struct device *dev = &ois->client->dev;
+	struct nvmem_cell *cell;
+	size_t len = 0;
+	u8 *id;
+
+	if (ois->firmware_explicit || ois->module_detected)
+		return 0;
+
+	cell = devm_nvmem_cell_get(dev, "module-vendor");
+	if (IS_ERR(cell)) {
+		int err = PTR_ERR(cell);
+
+		if (err == -EPROBE_DEFER)
+			return err;
+		ois->module_detected = true;
+		if (err != -ENOENT && err != -ENODEV)
+			dev_dbg(dev, "module vendor nvmem unavailable: %d\n", err);
+		return 0;
+	}
+
+	id = nvmem_cell_read(cell, &len);
+	if (IS_ERR(id)) {
+		int err = PTR_ERR(id);
+
+		if (err == -EPROBE_DEFER)
+			return err;
+		dev_dbg(dev, "failed to read module vendor ID: %d\n", err);
+		ois->module_detected = true;
+		return 0;
+	}
+
+	ois->module_detected = true;
+	if (len == 1 && id[0] == 0x15) {
+		strscpy(ois->firmware_name, "dipper_ois_liteon",
+			sizeof(ois->firmware_name));
+		dev_info(dev, "LITEON module detected (vendor 0x%02x), using %s firmware\n",
+			 id[0], ois->firmware_name);
+	}
+	kfree(id);
+	return 0;
+}
+
 static int bu63164_load_firmware(struct bu63164 *ois)
 {
 	struct device *dev = &ois->client->dev;
@@ -338,6 +394,10 @@ static int bu63164_load_firmware(struct bu63164 *ois)
 
 	if (ois->firmware_loaded)
 		return 0;
+
+	ret = bu63164_detect_module(ois);
+	if (ret)
+		return ret;
 
 	ret = bu63164_vco0(ois);
 	if (ret) {
@@ -593,6 +653,7 @@ static int bu63164_probe(struct i2c_client *client)
 	if (ret && ret != -EINVAL)
 		return ret;
 
+	ois->firmware_explicit = device_property_present(dev, "firmware-name");
 	ret = device_property_read_string(dev, "firmware-name", &firmware_name);
 	if (ret && ret != -EINVAL)
 		return ret;

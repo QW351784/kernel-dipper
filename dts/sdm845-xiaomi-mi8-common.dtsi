@@ -2375,6 +2375,46 @@
 };
 
 &cci_i2c0 {
+	/*
+	 * 主摄模组 EEPROM（rear EEPROM，CCI0 7-bit 0x50），8KB，16 位地址。
+	 * LITEON 模组的 BU64753 校准数据位于 0x1eb0 起 60 字节，由
+	 * dipper-eeprom 驱动按 12 字节分块读取并导出为 nvmem cell，
+	 * BU64753 驱动上电时读取并写入执行器。
+	 */
+	eeprom@50 {
+		compatible = "xiaomi,dipper-rear-eeprom";
+		reg = <0x50>;
+		size = <8192>;
+		read-only;
+		label = "dipper_rear_eeprom";
+		vcc-supply = <&cam_iovdd>;
+
+		nvmem-layout {
+			compatible = "fixed-layout";
+			#address-cells = <1>;
+			#size-cells = <1>;
+
+			bu64753_calibration: calibration@1eb0 {
+				reg = <0x1eb0 0x3c>;
+			};
+
+			dipper_rear_eeprom_vendor: vendor-id@1 {
+				reg = <0x1 0x1>;
+			};
+		};
+	};
+
+	/* 主摄 VCM：SEMCO 模组为 AK7372（lens@c），LITEON 模组为 ROHM BU64753（lens@76） */
+	lens@76 {
+		compatible = "rohm,bu64753";
+		reg = <0x76>;
+		vcc-supply = <&actuator_rear_reg>;
+		vio-supply = <&cam_iovdd>;
+		nvmem-cells = <&bu64753_calibration>;
+		nvmem-cell-names = "calibration";
+		status = "okay";
+	};
+
 	/* 相机 VCM：AK7372，CCI0 0x0c */
 	lens@c {
 		compatible = "asahi-kasei,ak7372";
@@ -2386,9 +2426,10 @@
 
 	/*
 	 * 主摄 OIS：ROHM BU63164，CCI0 7-bit 地址 0x0e；供电 TLMM50 2.8V，
-	 * 时钟与主摄共用 CAM_CC_MCLK0_CLK（24MHz）。固件 dipper_ois.prog/.coeff
-	 * 需从 vendor 分区拷贝到目标系统 /lib/firmware（LITEON 模组可用
-	 * firmware-name = "dipper_ois_liteon" 覆盖）。
+	 * 时钟与主摄共用 CAM_CC_MCLK0_CLK（24MHz）。固件已内嵌在 Image 中；
+	 * 驱动首次 enable 时通过主摄 EEPROM 的 vendor-id cell 自动识别 LITEON
+	 * 模组（0x15）并切换到 dipper_ois_liteon。DT 显式给 firmware-name
+	 * 时优先使用显式值。
 	 */
 	ois@e {
 		compatible = "rohm,bu63164";
@@ -2402,7 +2443,8 @@
 		assigned-clocks = <&clock_camcc CAM_CC_MCLK0_CLK>;
 		assigned-clock-rates = <24000000>;
 
-		firmware-name = "dipper_ois";
+		nvmem-cells = <&dipper_rear_eeprom_vendor>;
+		nvmem-cell-names = "module-vendor";
 		status = "okay";
 	};
 

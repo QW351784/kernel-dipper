@@ -9,6 +9,14 @@ Xiaomi Mi8 (dipper / SDM845) 的 mainline 7.4 编译仓库。
 
 构建方式：GitHub Actions（`ubuntu-24.04` runner）。产物为 `sdm845-xiaomi-mi8-dipper.dtb`。
 
+## 补全主摄 EEPROM 与 LITEON 模组支持（r19，2026-12-26）
+
+- 新增 `drivers/nvmem/dipper-eeprom.c` 主摄 EEPROM nvmem 驱动（`CONFIG_DIPPER_CAMERA_EEPROM=y`）：主摄 EEPROM 挂在 CCI0 7-bit 地址 `0x50`，容量 8KB、16 位字地址。由于 `i2c-qcom-cci` 适配器限制单次读最多 12 字节，通用 `at24` 一次读取 60 字节校准数据会被 `-EOPNOTSUPP` 拒绝；本驱动按 12 字节分块读取，并通过 DTS `nvmem-layout`（`fixed-layout`）导出 `calibration@1eb0`（60 字节）与 `vendor-id@1`（1 字节）两个 nvmem cell。
+- 新增 `drivers/media/i2c/bu64753.c` 驱动（`CONFIG_VIDEO_BU64753=y`）：LITEON 主摄模组使用 ROHM BU64753 闭环 VCM（CCI0 7-bit `0x76`；SEMCO 模组仍是 `lens@c` AK7372）。驱动按官方 `cam_actuator` 时序执行 0x07 复位、0xF7 状态检查、按需从 EEPROM 写入 30 个字校准数据（0x50/0x51/0x52）、19 条 init 表，并通过 `V4L2_CID_FOCUS_ABSOLUTE`（0..1023）经寄存器 0x45 控制对焦；probe 时不上电验证芯片存在，SEMCO 模组上因 0x76 无应答而不会绑定。
+- `drivers/media/i2c/bu63164.c` 增加模组自动识别：DT 未显式指定 `firmware-name` 时，`enable=1` 过程中读取 EEPROM 的 `vendor-id` cell；读到 LITEON `0x15` 自动切换 `dipper_ois_liteon`，否则使用默认 `dipper_ois`。`nvmem` provider 尚未就绪时返回 `-EPROBE_DEFER` 供下次 enable 重试；DT 显式 `firmware-name` 仍优先。
+- `dts/sdm845-xiaomi-mi8-common.dtsi` 在 `&cci_i2c0` 下新增 `eeprom@50`、`lens@76`，并把 `ois@e` 改为引用 `module-vendor` nvmem cell，不再写死 `firmware-name`。
+- `check_dtb.py`、`check_image.py` 与工作流同步断言 `DIPPER_CAMERA_EEPROM`、`NVMEM_LAYOUTS`、`VIDEO_BU64753`、`xiaomi,dipper-rear-eeprom`、`rohm,bu64753`、`fixed-layout`、EEPROM 地址/容量及两个 nvmem cell。
+
 ## 合入为一体：内嵌 OIS 固件 + 单包 AnyKernel3（r18，2026-12-26）
 
 - 通过 `CONFIG_EXTRA_FIRMWARE` 将 BU63164 OIS 固件内嵌进内核 Image：`dipper_ois.prog`、`dipper_ois.coeff`、`dipper_ois_liteon.prog`、`dipper_ois_liteon.coeff` 四个文件作为 built-in firmware 编入 Image。目标系统不再需要手动复制到 `/lib/firmware/`，驱动 `request_firmware()` 会优先命中内核内嵌固件，`enable=1` 即可完成上电/下载/开启。
