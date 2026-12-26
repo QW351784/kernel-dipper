@@ -443,7 +443,7 @@ def main():
           f"{icm['path']} reg={u32s(icm, 'reg')}" if icm else "未找到")
     if icm:
         irq = u32s(icm, "interrupts")
-        ck.ok(len(irq) >= 2 and irq[1] == 118,
+        ck.ok(len(irq) >= 2 and irq[0] == 118,
               "ICM20690 interrupts=TLMM118", str(irq))
 
     # 12. 指纹：默认 Goodix；FPC DTB 变体切换为 FPC1020（共享 GPIO79，互斥）
