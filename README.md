@@ -9,15 +9,22 @@ Xiaomi Mi8 (dipper / SDM845) 的 mainline 7.4 编译仓库。
 
 构建方式：GitHub Actions（`ubuntu-24.04` runner）。产物为 `sdm845-xiaomi-mi8-dipper.dtb`。
 
+## 修正 AK7372 VCM 协议、补热区限频并清理冲突 EEPROM（r24，2026-12-27）
+
+- 纠正 `scripts/patch-ak7372.py` 的 AK7372 定义：AK7372 实际是 **9 位位置值**（0..511），通过 `0x00/0x01` 两个 8 位寄存器发送（最低位在 `0x01` bit7），`0x02` 写 0 进入工作模式，没有 standby 寄存器位。r23 的补丁误写成 10 位位置值、`0x02=0x40` standby、`focus_pos_max=1023`，只改对焦范围且会写入错误模式值；现改为与主线 `ak7345_cdef` 相同的 9 位/no-standby 参数，并在补丁脚本里做硬失败校验，避免构建期静默跳过。
+- 给 r23 的 6 个 PM8998 热区补上 `polling-delay-passive = <250>` 与 `cooling-maps`，每个被动 trip 绑定 `&cpu0`、`&cpu4`、`&gpu` 的 `THERMAL_NO_LIMIT` 冷却设备；此前只有 trip 没有 cooling-maps，65°C 被动温控实际不会触发 CPU/GPU 限频。
+- 纠正 r23 的前摄/IR EEPROM 接法：board 55 上前摄 EEPROM 与 S5K3T1 同在 CCI0 7-bit `0x2d`，IR EEPROM 与 OV7251 同在 CCI1 7-bit `0x60`，后摄辅助 EEPROM 与主摄 EEPROM 同为 CCI0 `0x50`。主线静态 I2C 客户端无法同适配器同地址注册，r23 把它们挪到对侧 CCI 总线并不能访问真实硬件；现移除这 3 个冲突节点，只保留可工作的后摄主 EEPROM（`dipper_rear_eeprom`），并在 DTS 注释/文档说明后续需在 sensor 驱动内做共享地址访问。
+- `check_dtb.py` 第 15 节增加热区 `polling-delay-passive`/`cooling-maps` 冷却设备断言，并把 EEPROM 断言收紧为只允许后摄主 EEPROM，防止同类假节点再次混入。
+
 ## 补齐 PM8998 热敏通道/热区并接上前摄与 IR 相机 EEPROM（r23，2026-12-26）
 
 - 此前 DTS 没有配置 `&pm8998_adc` / `&pm8998_adc_tm`，也没有板级 `xo/cam/pa/quiet` 热区，只有 SDM845 的 TSENS CPU/GPU 热区；`CONFIG_QCOM_SPMI_ADC_TM5=y` 虽然编进内核，但这些 PM8998 外部热敏电阻通道在 sysfs/thermal 中不存在。r23 按官方 `dipper-p0.dtsi` 的通道映射补全：`0x4c xo_therm`、`0x4d cam_therm0`、`0x4e cam_therm1`、`0x4f pa_therm0`、`0x50 pa_therm1`、`0x51 quiet_therm`，并增加 `0x83 vph_pwr` 电压通道和对应 6 个 `thermal-zones` 节点（65°C passive trip）。
 - 主线 `qcom-spmi-adc-tm5` 使用 `io-channels` 引用 ADC 通道，不沿用 downstream 的 `chan@xx/qcom,btm-channel-number`；DTS 已按主线 `qcom,spmi-adc-tm-hc` 写法连接 `&pm8998_adc` 与 `&pm8998_adc_tm`。
 - 相机 EEPROM 驱动泛化为 `xiaomi,dipper-camera-eeprom`（保留 `xiaomi,dipper-rear-eeprom` 兼容），新增：
-  - 前摄 EEPROM：CCI1 7-bit `0x2d`（官方 MP v2.1 布局，避开 CCI0 上的 S5K3T1 `0x2d`），label `dipper_front_eeprom`；
-  - IR 摄像头 EEPROM：CCI0 7-bit `0x60`（官方 MP 布局，与 CCI1 上的 OV7251 `0x60` 不在同一条总线），label `dipper_ir_eeprom`；
+  - 前摄 EEPROM：CCI1 7-bit `0x2d`（当时按 MP v2.1 布局放在对侧总线；r24 已核对 board 55 p0 实际为 CCI0 `0x2d`，与 S5K3T1 同地址冲突，已移除该假节点）；
+  - IR 摄像头 EEPROM：CCI0 7-bit `0x60`（当时为避开 CCI1 上的 OV7251 `0x60`；r24 已核对 p0 实际为 CCI1 `0x60`，同地址冲突，已移除该假节点）；
   - 后摄主 EEPROM 保持 CCI0 `0x50`。辅助长焦 EEPROM 官方 DTS 同样写 CCI0 `0x50`，与主摄地址冲突，暂不接。
-- `check_dtb.py` 增加 7 个 ADC 通道、6 个 ADC_TM 通道、6 个热区及 3 个相机 EEPROM 节点断言；`check_image.py` 增加 `xiaomi,dipper-camera-eeprom`、`qcom,spmi-adc-tm-hc` 兼容串断言。同步修正 DTS 中已过时的“TAS2559 没驱动、先不接”的注释（实际外放为 TAS2557 且已接入）。
+- `check_dtb.py` 增加 7 个 ADC 通道、6 个 ADC_TM 通道、6 个热区及 3 个相机 EEPROM 节点断言（r24 已收紧为只允许后摄主 EEPROM）；`check_image.py` 增加 `xiaomi,dipper-camera-eeprom`、`qcom,spmi-adc-tm-hc` 兼容串断言。同步修正 DTS 中已过时的“TAS2559 没驱动、先不接”的注释（实际外放为 TAS2557 且已接入）。
 
 ## 内嵌 GPU/ADSP/CDSP/IPA/Venus 固件并统一平铺固件名（r22，2026-12-26）
 

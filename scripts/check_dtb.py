@@ -703,25 +703,39 @@ def main():
               f"thermal-zones 含 {zone}",
               f"{n['path']} sensors={u32s(n, 'thermal-sensors')}"
               if n else "未找到")
+        if n:
+            ck.expect_value(u32s(n, "polling-delay-passive") == [250],
+                            f"{zone} polling-delay-passive=250",
+                            str(u32s(n, "polling-delay-passive")))
+            cm = ck.find_path(n["path"] + "/cooling-maps/map0")
+            ck.ok(cm is not None, f"{zone} 含 cooling-maps/map0",
+                  cm["path"] if cm else n["path"])
+            if cm:
+                ck.expect_prop(cm, "trip")
+                # 3 个 cooling-device 每个 3 个 cell（phandle/min/max）
+                ck.expect_value(len(u32s(cm, "cooling-device")) >= 9,
+                                f"{zone} map0 绑定 CPU0/CPU4/GPU cooling-device",
+                                str(len(u32s(cm, "cooling-device"))))
     ee_by_label = {}
     for n in ck.nodes:
         if "xiaomi,dipper-camera-eeprom" in slist(n, "compatible") or \
            "xiaomi,dipper-rear-eeprom" in slist(n, "compatible"):
             ee_by_label[sval(n, "label")] = n
-    for label, regval in [("dipper_rear_eeprom", 0x50),
-                          ("dipper_front_eeprom", 0x2d),
-                          ("dipper_ir_eeprom", 0x60)]:
-        n = ee_by_label.get(label)
-        ck.ok(n is not None and u32s(n, "reg") == [regval],
-              f"camera EEPROM {label} 存在且 reg={regval:#x}",
-              f"{n['path']} reg={u32s(n, 'reg')}" if n else "未找到")
-        if n:
-            ck.expect_prop(n, "vcc-supply")
-            if label == "dipper_rear_eeprom":
-                layout = ck.find_path(n["path"] + "/nvmem-layout")
-                ck.ok(layout is not None,
-                      f"camera EEPROM {label} 含 nvmem-layout 子节点",
-                      layout["path"] if layout else n["path"])
+    # board 55 的前摄/IR/副摄 EEPROM 与对应 sensor 或主摄 EEPROM 同地址，
+    # 主线静态 I2C 客户端无法共存；只允许不冲突的后摄主 EEPROM。
+    ck.expect_value(set(ee_by_label) == {"dipper_rear_eeprom"},
+                    "camera EEPROM 仅注册后摄主 EEPROM（0x50）",
+                    str(sorted(ee_by_label)))
+    n = ee_by_label.get("dipper_rear_eeprom")
+    ck.ok(n is not None and u32s(n, "reg") == [0x50],
+          "camera EEPROM dipper_rear_eeprom 存在且 reg=0x50",
+          f"{n['path']} reg={u32s(n, 'reg')}" if n else "未找到")
+    if n:
+        ck.expect_prop(n, "vcc-supply")
+        layout = ck.find_path(n["path"] + "/nvmem-layout")
+        ck.ok(layout is not None,
+              "camera EEPROM dipper_rear_eeprom 含 nvmem-layout 子节点",
+              layout["path"] if layout else n["path"])
 
     print(f"\n结果: {ck.passed} 项通过, {ck.failed} 项失败")
     sys.exit(1 if ck.failed else 0)

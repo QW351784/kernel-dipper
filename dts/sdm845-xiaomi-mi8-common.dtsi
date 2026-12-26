@@ -1407,67 +1407,121 @@
 
 &{/thermal-zones} {
 	xo-thermal {
+		polling-delay-passive = <250>;
 		thermal-sensors = <&pm8998_adc_tm 1>;
 		trips {
-			trip-point {
+			xo_trip: trip-point {
 				temperature = <65000>;
 				hysteresis = <1000>;
 				type = "passive";
+			};
+		};
+		cooling-maps {
+			map0 {
+				trip = <&xo_trip>;
+				cooling-device = <&cpu0 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>,
+						 <&cpu4 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>,
+						 <&gpu THERMAL_NO_LIMIT THERMAL_NO_LIMIT>;
 			};
 		};
 	};
 
 	cam0-thermal {
+		polling-delay-passive = <250>;
 		thermal-sensors = <&pm8998_adc_tm 2>;
 		trips {
-			trip-point {
+			cam0_trip: trip-point {
 				temperature = <65000>;
 				hysteresis = <1000>;
 				type = "passive";
+			};
+		};
+		cooling-maps {
+			map0 {
+				trip = <&cam0_trip>;
+				cooling-device = <&cpu0 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>,
+						 <&cpu4 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>,
+						 <&gpu THERMAL_NO_LIMIT THERMAL_NO_LIMIT>;
 			};
 		};
 	};
 
 	cam1-thermal {
+		polling-delay-passive = <250>;
 		thermal-sensors = <&pm8998_adc_tm 3>;
 		trips {
-			trip-point {
+			cam1_trip: trip-point {
 				temperature = <65000>;
 				hysteresis = <1000>;
 				type = "passive";
+			};
+		};
+		cooling-maps {
+			map0 {
+				trip = <&cam1_trip>;
+				cooling-device = <&cpu0 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>,
+						 <&cpu4 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>,
+						 <&gpu THERMAL_NO_LIMIT THERMAL_NO_LIMIT>;
 			};
 		};
 	};
 
 	pa0-thermal {
+		polling-delay-passive = <250>;
 		thermal-sensors = <&pm8998_adc_tm 4>;
 		trips {
-			trip-point {
+			pa0_trip: trip-point {
 				temperature = <65000>;
 				hysteresis = <1000>;
 				type = "passive";
+			};
+		};
+		cooling-maps {
+			map0 {
+				trip = <&pa0_trip>;
+				cooling-device = <&cpu0 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>,
+						 <&cpu4 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>,
+						 <&gpu THERMAL_NO_LIMIT THERMAL_NO_LIMIT>;
 			};
 		};
 	};
 
 	pa1-thermal {
+		polling-delay-passive = <250>;
 		thermal-sensors = <&pm8998_adc_tm 5>;
 		trips {
-			trip-point {
+			pa1_trip: trip-point {
 				temperature = <65000>;
 				hysteresis = <1000>;
 				type = "passive";
 			};
 		};
+		cooling-maps {
+			map0 {
+				trip = <&pa1_trip>;
+				cooling-device = <&cpu0 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>,
+						 <&cpu4 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>,
+						 <&gpu THERMAL_NO_LIMIT THERMAL_NO_LIMIT>;
+			};
+		};
 	};
 
 	quiet-thermal {
+		polling-delay-passive = <250>;
 		thermal-sensors = <&pm8998_adc_tm 6>;
 		trips {
-			trip-point {
+			quiet_trip: trip-point {
 				temperature = <65000>;
 				hysteresis = <1000>;
 				type = "passive";
+			};
+		};
+		cooling-maps {
+			map0 {
+				trip = <&quiet_trip>;
+				cooling-device = <&cpu0 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>,
+						 <&cpu4 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>,
+						 <&gpu THERMAL_NO_LIMIT THERMAL_NO_LIMIT>;
 			};
 		};
 	};
@@ -2475,24 +2529,15 @@
  *   前摄 S5K3T1 CCI0 0x2d CSIPHY2 MCLK2 gpio15 reset gpio104 vana gpio80 vdig pm8998 gpio9
  *   副摄 S5K3M3 CCI1 0x10 CSIPHY1 MCLK3 gpio16 reset gpio43  vana gpio121 vdig gpio39
  *   红外 OV7251 CCI1 0x60 CSIPHY3 MCLK1 gpio14 enable gpio25
+ *
+ * EEPROM 说明：board 55 上前摄 EEPROM 与 S5K3T1 都在 CCI0 7-bit 0x2d，
+ * IR EEPROM 与 OV7251 都在 CCI1 7-bit 0x60，后摄辅助 EEPROM 与主摄
+ * EEPROM 也同为 CCI0 0x50。主线静态 I2C 客户端无法在同一适配器注册两个
+ * 相同地址，因此这里只保留不冲突的主摄 EEPROM；前摄/IR/辅助 EEPROM
+ * 需后续在 sensor 驱动内做共享地址访问，不能靠换 CCI 总线假接。
  */
 &cci_i2c1 {
 	status = "okay";
-
-	/*
-	 * 前摄模组 EEPROM：官方 dipper MP v2.1 DTS 在 CCI1、7-bit 0x2d
-	 * （slave-addr 0x5a）。不在 CCI0 的前摄 S5K3T1 0x2d 总线上，因此
-	 * 不与 S5K3T1 冲突；p0 旧版把前摄 EEPROM 放在 CCI0 会冲突，这里
-	 * 按本机 MP v2.1（board-id 55）布局接。
-	 */
-	eeprom@2d {
-		compatible = "xiaomi,dipper-camera-eeprom";
-		reg = <0x2d>;
-		size = <8192>;
-		read-only;
-		label = "dipper_front_eeprom";
-		vcc-supply = <&cam_iovdd>;
-	};
 
 	camera@10 {
 		compatible = "samsung,s5k3m3";
@@ -2603,18 +2648,9 @@
 	};
 
 	/*
-	 * IR 摄像头模组 EEPROM：官方 dipper MP DTS 在 CCI0 0x60（8-bit 0xc0）。
-	 * 与 CCI1 0x60 的 OV7251 传感器不在同一条总线上；IR 校准数据通过
-	 * nvmem 暴露给用户态（/sys/bus/nvmem/devices/...）。
+	 * IR 摄像头模组 EEPROM 在 board 55 上与 OV7251 同占 CCI1 7-bit 0x60，
+	 * 与 &cci_i2c1 下 OV7251 节点地址冲突，当前不注册；见 camera 链路总注释。
 	 */
-	eeprom@60 {
-		compatible = "xiaomi,dipper-camera-eeprom";
-		reg = <0x60>;
-		size = <8192>;
-		read-only;
-		label = "dipper_ir_eeprom";
-		vcc-supply = <&cam_iovdd>;
-	};
 
 	/* 主摄 VCM：SEMCO 模组为 AK7372（lens@c），LITEON 模组为 ROHM BU64753（lens@76） */
 	lens@76 {
