@@ -216,6 +216,14 @@ jobs:
             https://raw.githubusercontent.com/Akitlove/firmware-xiaomi-dipper/62bc4c28e570ad90cee873d1618cb3633ef956b1/lib/firmware/postmarketos/ath10k/WCN3990/hw1.0/board-2.bin
           curl -fsSL --retry 3 --retry-delay 2 -o firmware-5.bin \
             https://git.kernel.org/pub/scm/linux/kernel/git/firmware/linux-firmware.git/plain/ath10k/WCN3990/hw1.0/firmware-5.bin
+          # WCN3990 Bluetooth: rampatch TLV + dipper NVM
+          curl -fsSL --retry 3 --retry-delay 2 -o crbtfw21.tlv \
+            https://raw.githubusercontent.com/Akitlove/firmware-xiaomi-dipper/62bc4c28e570ad90cee873d1618cb3633ef956b1/lib/firmware/postmarketos/qca/crbtfw21.tlv
+          curl -fsSL --retry 3 --retry-delay 2 -o crnv21.bin \
+            https://raw.githubusercontent.com/Akitlove/firmware-xiaomi-dipper/62bc4c28e570ad90cee873d1618cb3633ef956b1/lib/firmware/qca/dipper/crnv21.bin
+          # TAS2557 speaker amplifier uCDSP firmware (legacy TI firmware format)
+          curl -fsSL --retry 3 --retry-delay 2 -o tas2557_uCDSP.bin \
+            https://raw.githubusercontent.com/Akitlove/firmware-xiaomi-dipper/62bc4c28e570ad90cee873d1618cb3633ef956b1/lib/firmware/tas2557_uCDSP.bin
           printf '%s\n' \
             'd8842ed2cb6b55e09bc13a697522700aafe82e02fff2381d69c4b39ee6731f39  dipper_ois.prog' \
             '0e8f0975a155aad63912445f7292580f053a217755f7ba98fe618b0719e6a163  dipper_ois.coeff' \
@@ -223,6 +231,9 @@ jobs:
             '3e77117469a5053a1d77feba639fed8e517ae26414ced37d1d08e3712d060193  dipper_ois_liteon.coeff' \
             '974aa16fd0fb9c8b1f395753ded4726f997f81a29da17e36783e819b6eacb404  board-2.bin' \
             'fef6539e0127579536bc977be57a90d018b83f2931fedc3a8870fbe38d6c4127  firmware-5.bin' \
+            '2410840a5d3e8f29b5d0b36e53da6f7cc3e1e4e5e7bfabe7e7cea908d55eb824  crbtfw21.tlv' \
+            '12b6244bc3819272c94db4d14beb39edd00b4221638389b9f7da5d902dcb0d1b  crnv21.bin' \
+            'fe222ad4af85c30e36264288e5136db93981b432049e669068b0db41f1cd73fe  tas2557_uCDSP.bin' \
             | sha256sum -c -
           ls -l
 
@@ -284,7 +295,7 @@ jobs:
             --enable VIDEO_BU63164 \
             --enable VIDEO_BU64753 \
             --enable FW_LOADER \
-            --set-str EXTRA_FIRMWARE "dipper_ois.prog dipper_ois.coeff dipper_ois_liteon.prog dipper_ois_liteon.coeff board-2.bin firmware-5.bin" \
+            --set-str EXTRA_FIRMWARE "dipper_ois.prog dipper_ois.coeff dipper_ois_liteon.prog dipper_ois_liteon.coeff board-2.bin firmware-5.bin crbtfw21.tlv crnv21.bin tas2557_uCDSP.bin" \
             --set-str EXTRA_FIRMWARE_DIR "firmware" \
             --enable VIDEO_S5K3M3 \
             --enable VIDEO_S5K3T1 \

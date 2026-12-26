@@ -137,7 +137,8 @@ def main():
     extra_fw = cfg.get("EXTRA_FIRMWARE", "").strip('"').split()
     for fw in ("dipper_ois.prog", "dipper_ois.coeff",
                "dipper_ois_liteon.prog", "dipper_ois_liteon.coeff",
-               "board-2.bin", "firmware-5.bin"):
+               "board-2.bin", "firmware-5.bin",
+               "crbtfw21.tlv", "crnv21.bin", "tas2557_uCDSP.bin"):
         check(fw in extra_fw, f"CONFIG_EXTRA_FIRMWARE 含 {fw}", str(extra_fw))
         check(fw.encode() in image, f"Image 内嵌固件 {fw}")
 

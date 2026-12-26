@@ -9,6 +9,13 @@ Xiaomi Mi8 (dipper / SDM845) 的 mainline 7.4 编译仓库。
 
 构建方式：GitHub Actions（`ubuntu-24.04` runner）。产物为 `sdm845-xiaomi-mi8-dipper.dtb`。
 
+## 补全 TAS2557 外放固件与 WCN3990 蓝牙固件内嵌（r21，2026-12-26）
+
+- 发现此前 r18~r20 虽然编入了 TAS2557 驱动，但没有内嵌它启动时必须的 `tas2557_uCDSP.bin`，`tas2557_load_firmware()` 会返回 `-ENOENT`，驱动保持 `fw_loaded=false`，播放时直接静音（dmesg 会看到 `firmware unavailable; amplifier will stay muted`）。r21 从固定提交 `Akitlove/firmware-xiaomi-dipper@62bc4c28` 下载并校验该固件（85,460 字节，SHA-256 `fe222ad4af85c30e36264288e5136db93981b432049e669068b0db41f1cd73fe`），通过 `CONFIG_EXTRA_FIRMWARE` 内嵌进 Image，`/sys/bus/i2c/devices/5-004c` 不再需要手动放固件即可解析程序/配置并播放；缺失的可选校准 `ti/tas2557/tas2557_cal.bin` 不影响启动。
+- 同样补齐 WCN3990 蓝牙运行时缺少的两个固件：`qca/crbtfw21.tlv`（216,380 字节，SHA-256 `2410840a5d3e8f29b5d0b36e53da6f7cc3e1e4e5e7bfabe7e7cea908d55eb824`）与 dipper 专用 NVM `qca/crnv21.bin`（4,619 字节，SHA-256 `12b6244bc3819272c94db4d14beb39edd00b4221638389b9f7da5d902dcb0d1b`）。此前只有 `CONFIG_BT_QCA=y`，但 Android `/lib/firmware/qca/` 不存在，蓝牙会在 `QCA Failed to request file` 处失败。
+- 新增 `patches/0012-bluetooth-btqca-flat-firmware-fallback.patch`：`btqca.c:qca_download_firmware()` 增加平铺文件名回退（请求 `qca/crbtfw21.tlv` 失败后改请求 `crbtfw21.tlv`，`qca/crnv21.bin` 同理），配合 `CONFIG_EXTRA_FIRMWARE` 把蓝牙/TAS2557 固件作为 built-in firmware 使用，不依赖目标系统 `/lib/firmware` 目录。
+- `CONFIG_EXTRA_FIRMWARE` 现包含 9 个固件：4 个 BU63164 OIS、`board-2.bin`、`firmware-5.bin`、`crbtfw21.tlv`、`crnv21.bin`、`tas2557_uCDSP.bin`；`check_image.py` 同步断言这些名字和 Image 内嵌固件存在。
+
 ## 纠正 WiFi 为 WCN3990 并补全 WiFi/蓝牙固件链路（r20，2026-12-26）
 
 - 纠正 r19 及更早的错误判断：小米 8 的无线芯片是 **Qualcomm WCN3990（SNOC，ath10k_snoc）**，不是 QCA6174（PCIe）。依据：官方 `dipper-p0.dtsi` 的 `bt_wcn3990` 节点、LineageOS `mi845_defconfig` 只启用 `CONFIG_ICNSS`（WCN3990 路径，无 `CONFIG_CNSS2`）且 `pcie0/pcie1` 都是 disabled、集微拆解 BOM 明确标注 WCN3990。
