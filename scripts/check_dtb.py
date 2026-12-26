@@ -404,7 +404,7 @@ def main():
                                 f"{node_name} pinctrl-names=default",
                                 str(slist(n, "pinctrl-names")))
     for state_node, want_pins in [
-        ("cam-iovdd-default-state", {"gpio75"}),
+        ("cam-iovdd-default-state/vio", {"gpio75"}),
         ("cam-act-default-state", {"gpio26", "gpio21", "gpio50"}),
         ("disp-vddio-default-state", {"gpio23"}),
         ("fp-vdd-default-state", {"gpio94"}),
