@@ -49,6 +49,7 @@ REQUIRED_CONFIGS = [
     # 触摸 / NFC / 指纹 / 传感器 / 充电 / LED
     "TOUCHSCREEN_STMFTS", "TOUCHSCREEN_ATMEL_MXT",
     "NFC_NXP_NCI_I2C", "INPUT_FINGERPRINT", "FINGERPRINT_GOODIX_TA",
+    "FINGERPRINT_FPC_TEE",
     "BCM_GPS_SPI_DRIVER", "SENSORS_SSC",
     "CHARGER_QCOM_SMB2", "CHARGER_SMB1355", "BATTERY_PMI8998_FG",
     "INPUT_QCOM_SPMI_HAPTICS", "LEDS_LM3644",
@@ -80,7 +81,7 @@ REQUIRED_COMPAT_STRINGS = [
     "atmel,maxtouch", "rohm,dh2228fv", "nxp,nxp-nci-i2c",
     "ti,tas2557", "ti,lm3644", "st,stmfts5",
     "qcom,spmi-haptics", "qcom,pm8941-resin", "qcom,pmi8998-typec",
-    "qcom,pm8150b-vbus-reg", "qcom,smb1355",
+    "qcom,pm8150b-vbus-reg", "qcom,smb1355", "fpc,fpc1020",
 ]
 
 # DTB 通用节点/架构伪 compatible：本来就没有同名驱动字符串。

@@ -416,23 +416,47 @@ def main():
           "i2c6 status=okay（ICM20690/AK09918/BMP285 直连总线）",
           i2c6["path"] if i2c6 else "未找到")
 
-    # 12. Goodix 指纹：platform bus + GPIO 与 pinctrl
-    fp = ck.expect_node("fingerprint_goodix", path="/fingerprint_goodix",
-                        compat="goodix,fingerprint")
-    if fp:
-        ck.expect_value(status(fp) == "okay", "fingerprint status=okay",
-                        status(fp))
-        for prop, pin in [("gooidx,gpio-reset-gpios", 37),
-                          ("goodix,gpio-irq-gpios", 79),
-                          ("fp-gpio-pwr-gpios", 94)]:
-            g = u32s(fp, prop)
-            ck.ok(len(g) == 3 and g[1] == pin,
-                  f"fingerprint {prop}=TLMM{pin}", str(g))
-        ck.expect_prop(fp, "vdd-supply")
-        ck.expect_value(slist(fp, "pinctrl-names") == ["default"],
-                        "fingerprint pinctrl-names = default",
-                        str(slist(fp, "pinctrl-names")))
-        ck.expect_prop(fp, "pinctrl-0")
+    # 12. 指纹：默认 Goodix；FPC DTB 变体切换为 FPC1020（共享 GPIO79，互斥）
+    fp_goodix = ck.find_path("/fingerprint_goodix")
+    fp_fpc = ck.find_path("/fingerprint_fpc")
+    ck.ok(fp_fpc is not None and "fpc,fpc1020" in slist(fp_fpc, "compatible"),
+          "FPC1020 指纹节点存在", fp_fpc["path"] if fp_fpc else "未找到")
+    fpc_variant = fp_fpc is not None and status(fp_fpc) == "okay"
+    if fpc_variant:
+        g = u32s(fp_fpc, "fpc,gpio-irq-gpios")
+        ck.ok(len(g) == 3 and g[1] == 79,
+              "FPC fingerprint fpc,gpio-irq-gpios=TLMM79", str(g))
+        ck.expect_value(slist(fp_fpc, "pinctrl-names") ==
+                        ["fpc1020_reset_reset", "fpc1020_reset_active"],
+                        "FPC pinctrl-names 匹配驱动", str(slist(fp_fpc, "pinctrl-names")))
+        ck.expect_prop(fp_fpc, "pinctrl-0")
+        ck.expect_prop(fp_fpc, "pinctrl-1")
+        ck.ok(fp_goodix is not None and status(fp_goodix) == "disabled",
+              "FPC 变体中 Goodix 指纹 disabled（避免抢 GPIO79）",
+              f"{fp_goodix['path']} status={status(fp_goodix)}" if fp_goodix else "未找到")
+        ck.ok(ck.find_path("/fpc-reset-reset-state") is not None and
+              ck.find_path("/fpc-reset-active-state") is not None,
+              "FPC reset pinctrl 状态节点存在", "fpc-reset-*-state")
+    else:
+        fp = ck.expect_node("fingerprint_goodix", path="/fingerprint_goodix",
+                            compat="goodix,fingerprint")
+        if fp:
+            ck.expect_value(status(fp) == "okay", "fingerprint status=okay",
+                            status(fp))
+            for prop, pin in [("gooidx,gpio-reset-gpios", 37),
+                              ("goodix,gpio-irq-gpios", 79),
+                              ("fp-gpio-pwr-gpios", 94)]:
+                g = u32s(fp, prop)
+                ck.ok(len(g) == 3 and g[1] == pin,
+                      f"fingerprint {prop}=TLMM{pin}", str(g))
+            ck.expect_prop(fp, "vdd-supply")
+            ck.expect_value(slist(fp, "pinctrl-names") == ["default"],
+                            "fingerprint pinctrl-names = default",
+                            str(slist(fp, "pinctrl-names")))
+            ck.expect_prop(fp, "pinctrl-0")
+        ck.ok(fp_fpc is not None and status(fp_fpc) == "disabled",
+              "FPC 节点默认 disabled（Goodix 机型不抢 GPIO79）",
+              f"{fp_fpc['path']} status={status(fp_fpc)}" if fp_fpc else "未找到")
     ck.ok(ck.find_path("/fp-default-state") is not None,
           "fingerprint pinctrl state 节点存在", "fp-default-state")
     fp_vreg = ck.find_path("/fp-vdd-regulator")

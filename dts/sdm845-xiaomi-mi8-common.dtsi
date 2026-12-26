@@ -448,8 +448,11 @@
 	 *   gooidx,gpio-reset（驱动里就是这个拼法，官方 DTS 同拼）
 	 *   goodix,gpio-irq
 	 *   fp-gpio-pwr（GF_PW_CTL 未开时不读取，保留以对齐官方 DTS）
+	 * 官方 dipper-p0.dtsi 同时声明 Goodix 与 FPC1020；两者共用 IRQ
+	 * GPIO79，同一时刻只能启用一个。默认保持 Goodix，FPC 机型用
+	 * sdm845-xiaomi-mi8-dipper-fpc.dtb 或把本节点 disabled、FPC 节点 okay。
 	 */
-	fingerprint_goodix {
+	fingerprint_goodix: fingerprint_goodix {
 		compatible = "goodix,fingerprint";
 		gooidx,gpio-reset-gpios = <&tlmm 37 0x0>;
 		goodix,gpio-irq-gpios = <&tlmm 79 0x0>;
@@ -458,6 +461,17 @@
 		pinctrl-names = "default";
 		pinctrl-0 = <&fp_default>;
 		status = "okay";
+	};
+
+	/* FPC1020 指纹（platform bus + TEE）；默认 disabled，见上方说明。 */
+	fingerprint_fpc: fingerprint_fpc {
+		compatible = "fpc,fpc1020";
+		fpc,gpio-irq-gpios = <&tlmm 79 GPIO_ACTIVE_HIGH>;
+		pinctrl-names = "fpc1020_reset_reset",
+				"fpc1020_reset_active";
+		pinctrl-0 = <&fpc_reset_reset>;
+		pinctrl-1 = <&fpc_reset_active>;
+		status = "disabled";
 	};
 };
 
@@ -1761,6 +1775,23 @@
 		bias-disable;
 	};
 
+	/* FPC1020 复位脚：gpio37，状态命名与官方 msm_gpio_37 一致 */
+	fpc_reset_reset: fpc-reset-reset-state {
+		pins = "gpio37";
+		function = "gpio";
+		drive-strength = <2>;
+		bias-disable;
+		output-low;
+	};
+
+	fpc_reset_active: fpc-reset-active-state {
+		pins = "gpio37";
+		function = "gpio";
+		drive-strength = <2>;
+		bias-disable;
+		output-high;
+	};
+
 	/* 闪光灯 LM3644：HWEN=gpio93, TORCH=gpio96, TX=gpio135（取自官方 p0 pinctrl） */
 	lm3644_default: lm3644-default-state {
 		pins = "gpio93", "gpio96", "gpio135";
@@ -2248,7 +2279,7 @@
  *   主摄 IMX363 CCI0 0x1a CSIPHY0 MCLK0 gpio13 reset gpio119
  *   前摄 S5K3T1 CCI0 0x2d CSIPHY2 MCLK2 gpio15 reset gpio104 vana gpio80 vdig pm8998 gpio9
  *   副摄 S5K3M3 CCI1 0x10 CSIPHY1 MCLK3 gpio16 reset gpio43  vana gpio121 vdig gpio39
- *   红外 OV7251 CCI1 0x60 CSIPHY1(与副摄共用，靠 TLMM36 切换) MCLK1 gpio14
+ *   红外 OV7251 CCI1 0x60 CSIPHY3 MCLK1 gpio14 enable gpio25
  */
 &cci_i2c1 {
 	status = "okay";

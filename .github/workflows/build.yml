@@ -17,6 +17,7 @@ env:
   CCACHE_SLOPPINESS: time_macros,file_macro,include_file_mtime,include_file_ctime
   MR_DIFF: https://gitlab.com/sdm845-mainline/linux/-/merge_requests/102.diff
   DEVICE_DTB: qcom/sdm845-xiaomi-mi8-dipper.dtb
+  DEVICE_DTB_FPC: qcom/sdm845-xiaomi-mi8-dipper-fpc.dtb
 
 jobs:
   build:
@@ -108,7 +109,7 @@ jobs:
             printf '\nconfig VIDEO_S5K3T1\n\ttristate "Samsung S5K3T1 sensor support"\n\tdepends on I2C\n\tselect V4L2_CCI_I2C\n\thelp\n\t  Samsung S5K3T1 20MP front CMOS sensor.\n' >> kernel/drivers/media/i2c/Kconfig
           grep -q "CONFIG_VIDEO_S5K3T1" kernel/drivers/media/i2c/Makefile || \
             echo 'obj-$(CONFIG_VIDEO_S5K3T1) += s5k3t1.o' >> kernel/drivers/media/i2c/Makefile
-          # 指纹：Goodix（platform bus）
+          # 指纹：Goodix + FPC1020（均为 platform bus；共用 GPIO79，DTB 二选一）
           mkdir -p kernel/drivers/input/fingerprint
           cp -v drivers/input/fingerprint/*.c drivers/input/fingerprint/*.h \
                 drivers/input/fingerprint/Kconfig drivers/input/fingerprint/Makefile \
@@ -117,8 +118,10 @@ jobs:
             printf '\nsource "drivers/input/fingerprint/Kconfig"\n' >> kernel/drivers/input/Kconfig
           grep -q "fingerprint/" kernel/drivers/input/Makefile || \
             printf '\nobj-y += fingerprint/\n' >> kernel/drivers/input/Makefile
-          grep -q "sdm845-xiaomi-mi8-dipper.dtb" kernel/arch/arm64/boot/dts/qcom/Makefile && echo "dtb 已注册" || \
-            echo 'dtb-$(CONFIG_ARCH_QCOM) += sdm845-xiaomi-mi8-dipper.dtb' >> kernel/arch/arm64/boot/dts/qcom/Makefile
+          for dtb in sdm845-xiaomi-mi8-dipper.dtb sdm845-xiaomi-mi8-dipper-fpc.dtb; do
+            grep -q "$dtb" kernel/arch/arm64/boot/dts/qcom/Makefile || \
+              echo "dtb-\$(CONFIG_ARCH_QCOM) += $dtb" >> kernel/arch/arm64/boot/dts/qcom/Makefile
+          done
           # 触觉震动：PMI8998 SPMI haptics（7.4 主线没有，移植 sdm845-mainline 驱动）
           cp -v drivers/input/misc/qcom-spmi-haptics.c kernel/drivers/input/misc/
           grep -q "config INPUT_QCOM_SPMI_HAPTICS" kernel/drivers/input/misc/Kconfig || \
@@ -281,6 +284,7 @@ jobs:
             --enable V4L2_CCI_I2C \
             --enable INPUT_FINGERPRINT \
             --enable FINGERPRINT_GOODIX_TA \
+            --enable FINGERPRINT_FPC_TEE \
             --enable ION_COMPAT \
             --enable BACKLIGHT_CLASS_DEVICE \
             --enable BACKLIGHT_QCOM_WLED \
@@ -399,15 +403,17 @@ jobs:
           cd kernel
           make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- \
             CC="ccache aarch64-linux-gnu-gcc" HOSTCC="ccache gcc" \
-            $DEVICE_DTB 2>&1 | tee /tmp/dtb.log | tail -20
-          ls -la arch/arm64/boot/dts/qcom/sdm845-xiaomi-mi8-dipper.dtb
+            $DEVICE_DTB $DEVICE_DTB_FPC 2>&1 | tee /tmp/dtb.log | tail -20
+          ls -la arch/arm64/boot/dts/qcom/sdm845-xiaomi-mi8-dipper.dtb \
+                arch/arm64/boot/dts/qcom/sdm845-xiaomi-mi8-dipper-fpc.dtb
 
       - name: Collect artifacts
         run: |
           cd kernel
           cp arch/arm64/boot/Image ../Image_out
           cp arch/arm64/boot/dts/qcom/sdm845-xiaomi-mi8-dipper.dtb ../mi8-dipper.dtb
-          ls -la ../Image_out ../mi8-dipper.dtb
+          cp arch/arm64/boot/dts/qcom/sdm845-xiaomi-mi8-dipper-fpc.dtb ../mi8-dipper-fpc.dtb
+          ls -la ../Image_out ../mi8-dipper.dtb ../mi8-dipper-fpc.dtb
 
       - name: Upload Image + DTB
         uses: actions/upload-artifact@v4
@@ -416,6 +422,7 @@ jobs:
           path: |
             Image_out
             mi8-dipper.dtb
+            mi8-dipper-fpc.dtb
           retention-days: 30
 
       - name: Verify artifacts
@@ -428,12 +435,13 @@ jobs:
           echo "=== Image 字节数 ==="
           stat -c %s arch/arm64/boot/Image
           echo "=== 驱动编译进 Image 的符号 ==="
-          for s in 'qcom,spmi-haptics' 'qcom,pm8941-resin' 'st,stmfts5' 'nxp,nxp-nci-i2c' 'sony,imx363' 'samsung,s5k3m3' 'samsung,s5k3t1' 'ovti,ov7251' 'asahi-kasei,ak7372' 'ti,tas2557' 'qcom,pmi8998-typec' 'qcom,pm8150b-vbus-reg' 'qcom,smb1355' 'ti,lm3644'; do
+          for s in 'qcom,spmi-haptics' 'qcom,pm8941-resin' 'st,stmfts5' 'nxp,nxp-nci-i2c' 'sony,imx363' 'samsung,s5k3m3' 'samsung,s5k3t1' 'ovti,ov7251' 'asahi-kasei,ak7372' 'ti,tas2557' 'qcom,pmi8998-typec' 'qcom,pm8150b-vbus-reg' 'qcom,smb1355' 'ti,lm3644' 'fpc,fpc1020'; do
             printf '%-28s ' "$s"
             if strings arch/arm64/boot/Image 2>/dev/null | grep -qF "$s"; then echo "in Image"; else echo "MISSING"; fi
           done
-          echo "=== DTB 节点逐项校验（直接解析 dtb 二进制，不 grep label） ==="
+          echo "=== DTB 节点逐项校验（Goodix 默认版 + FPC 变体，直接解析 dtb） ==="
           python3 ../scripts/check_dtb.py arch/arm64/boot/dts/qcom/sdm845-xiaomi-mi8-dipper.dtb
+          python3 ../scripts/check_dtb.py arch/arm64/boot/dts/qcom/sdm845-xiaomi-mi8-dipper-fpc.dtb
           echo "=== 从真实 Image 提取内嵌 .config 并审计关键驱动 ==="
           sh scripts/extract-ikconfig arch/arm64/boot/Image > /tmp/build.config
           python3 ../scripts/check_image.py arch/arm64/boot/Image \

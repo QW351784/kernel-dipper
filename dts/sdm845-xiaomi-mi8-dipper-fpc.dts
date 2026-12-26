@@ -1,0 +1,19 @@
+// SPDX-License-Identifier: GPL-2.0
+/*
+ * SDM845 Xiaomi Mi 8 (dipper) device tree, FPC1020 fingerprint variant.
+ *
+ * 官方 dipper-p0 同时声明 Goodix 与 FPC1020，但两者共用 IRQ GPIO79，
+ * 同一时刻只能启用一个。此变体关闭 Goodix、启用 FPC1020。
+ */
+
+/dts-v1/;
+
+#include "sdm845-xiaomi-mi8-dipper.dts"
+
+&fingerprint_goodix {
+	status = "disabled";
+};
+
+&fingerprint_fpc {
+	status = "okay";
+};

@@ -8,3 +8,10 @@ config FINGERPRINT_GOODIX_TA
 	depends on INPUT_FINGERPRINT
 	help
 	  Support for Goodix fingerprint sensors (netlink data channel to HAL).
+
+config FINGERPRINT_FPC_TEE
+	tristate "Fingerprint sensor FPC1020 support"
+	depends on INPUT_FINGERPRINT
+	help
+	  Support for FPC1020 fingerprint sensors (platform GPIO/pinctrl
+	  control, sensor data via FPC TEE on Xiaomi Mi 8).

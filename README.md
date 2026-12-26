@@ -9,6 +9,14 @@ Xiaomi Mi8 (dipper / SDM845) 的 mainline 7.4 编译仓库。
 
 构建方式：GitHub Actions（`ubuntu-24.04` runner）。产物为 `sdm845-xiaomi-mi8-dipper.dtb`。
 
+## 补全 FPC1020 指纹与 FTS5 FIFO 修复（r15，2026-12-26）
+
+- `drivers/input/fingerprint/fpc1020_tee.c`：从 LineageOS `android_kernel_xiaomi_sdm845` 移植 FPC1020 TEE 平台驱动，适配 7.4 的 `gpio_desc`、`wakeup_source_register` 和 `fb_register_client` API；保留官方 HAL 使用的 sysfs 节点（`device_prepare`、`hw_reset`、`irq_enable`、`screen_status` 等）。
+- 官方 dipper-p0 同时声明 Goodix 与 FPC1020，两者共用 IRQ GPIO79，只能二选一：默认 `sdm845-xiaomi-mi8-dipper.dtb` 保持 Goodix；新增 `sdm845-xiaomi-mi8-dipper-fpc.dtb` 关闭 Goodix、启用 FPC1020（FPC 机型刷这个 DTB）。
+- `patches/0010-Input-stmfts-bound-FTS5-FIFO-reads.patch`：移植 Mechres/xiaomi-mi8-dipper 的 FTS5 FIFO 读取修复，按 FTS5 事件计数只读取队列中实际存在的事件，并修正事件 ID 高半字节解析，避免休息时出现 10 个假触点/松手丢失；与现有 `st,active-scan-mask = <0x01>` 兼容。
+- 纠正相机注释：官方 dipper-p0 DTS 中 OV7251 使用 CSIPHY3（`csiphy-sd-index = <3>`），并非与 S5K3M3 共用 CSIPHY1；硬件链路本身原 DTS 已正确。
+- 硬件核对：dipper 官方 DTS/defconfig 只有 SMB1355/SMB1354 并联充电，没有 P9220 无线充电节点；Mi 8 也不支持无线充电。P9220/SMB1390 不是本机缺失项。
+
 ## 升级到主线 7.4（r14，2026-12-25）
 
 - 基础内核从 `v7.3.10` 升到 Linux mainline `v7.4`，`LOCALVERSION` 改为 `-MI8-7400`，CI 产物名 `mi8-7400-Image`。
