@@ -40,6 +40,9 @@ jobs:
           echo "$KERNEL_TARBALL_SHA256  /tmp/linux-7.4.tar.xz" | sha256sum -c -
           tar -xJf /tmp/linux-7.4.tar.xz
           mv linux-7.4 kernel
+          # 必须在 kernel 内建独立 git 仓库：否则 git apply 会向上发现外层
+          # kernel-dipper 仓库，把补丁路径按外层仓库解析并静默跳过。
+          git init -q kernel
           sed -n '1,5p' kernel/Makefile
           rm -f /tmp/linux-7.4.tar.xz
 
@@ -304,6 +307,9 @@ jobs:
             --enable PINCTRL_LPASS_LPI \
             --enable SDM_CAMCC_845 \
             --enable SDM_LPASSCC_845 \
+            --enable SDM_GPUCC_845 \
+            --enable SDM_VIDEOCC_845 \
+            --enable SDM_DISPCC_845 \
             --enable INTERCONNECT_QCOM_OSM_L3 \
             --enable QCOM_ICC_BWMON \
             --enable QCOM_LMH \
@@ -396,6 +402,22 @@ jobs:
             $DEVICE_DTB 2>&1 | tee /tmp/dtb.log | tail -20
           ls -la arch/arm64/boot/dts/qcom/sdm845-xiaomi-mi8-dipper.dtb
 
+      - name: Collect artifacts
+        run: |
+          cd kernel
+          cp arch/arm64/boot/Image ../Image_out
+          cp arch/arm64/boot/dts/qcom/sdm845-xiaomi-mi8-dipper.dtb ../mi8-dipper.dtb
+          ls -la ../Image_out ../mi8-dipper.dtb
+
+      - name: Upload Image + DTB
+        uses: actions/upload-artifact@v4
+        with:
+          name: mi8-7400-Image
+          path: |
+            Image_out
+            mi8-dipper.dtb
+          retention-days: 30
+
       - name: Verify artifacts
         run: |
           cd kernel
@@ -416,22 +438,6 @@ jobs:
           sh scripts/extract-ikconfig arch/arm64/boot/Image > /tmp/build.config
           python3 ../scripts/check_image.py arch/arm64/boot/Image \
             arch/arm64/boot/dts/qcom/sdm845-xiaomi-mi8-dipper.dtb /tmp/build.config
-
-      - name: Collect artifacts
-        run: |
-          cd kernel
-          cp arch/arm64/boot/Image ../Image_out
-          cp arch/arm64/boot/dts/qcom/sdm845-xiaomi-mi8-dipper.dtb ../mi8-dipper.dtb
-          ls -la ../Image_out ../mi8-dipper.dtb
-
-      - name: Upload Image + DTB
-        uses: actions/upload-artifact@v4
-        with:
-          name: mi8-7400-Image
-          path: |
-            Image_out
-            mi8-dipper.dtb
-          retention-days: 30
 
       - name: Upload build log on failure
         if: failure()
