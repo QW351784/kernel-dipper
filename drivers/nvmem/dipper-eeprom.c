@@ -1,14 +1,14 @@
 // SPDX-License-Identifier: GPL-2.0-only
 /*
- * Xiaomi Mi 8 (dipper) rear camera EEPROM nvmem provider
+ * Xiaomi Mi 8 (dipper) camera EEPROM nvmem provider
  *
- * The 8 KiB rear camera module EEPROM sits on CCI master 0 at 7-bit address
- * 0x50 and uses a 16-bit word address.  The mainline qcom-cci I2C adapter
- * limits a single read message to 12 bytes, so the generic at24 driver
- * cannot fetch the 60-byte LITEON BU64753 calibration blob in one transfer.
- * This provider reads the EEPROM in 12-byte chunks and exports it through
- * the nvmem framework; the fixed-layout child in DTS describes the
- * calibration and module-vendor cells.
+ * The 8 KiB camera module EEPROMs (rear on CCI0/0x50, front on CCI1/0x2d,
+ * IR on CCI0/0x60) use a 16-bit word address.  The mainline qcom-cci I2C
+ * adapter limits a single read message to 12 bytes, so the generic at24
+ * driver cannot fetch the 60-byte LITEON BU64753 calibration blob in one
+ * transfer.  This provider reads the EEPROM in 12-byte chunks and exports
+ * it through the nvmem framework; fixed-layout children in DTS describe
+ * the calibration and module-vendor cells.
  */
 
 #include <linux/delay.h>
@@ -108,7 +108,7 @@ static int dipper_eeprom_probe(struct i2c_client *client)
 	i2c_set_clientdata(client, ee);
 
 	cfg.dev = dev;
-	cfg.name = "dipper-rear-eeprom";
+	cfg.name = "dipper-camera-eeprom";
 	cfg.id = NVMEM_DEVID_AUTO;
 	cfg.owner = THIS_MODULE;
 	cfg.type = NVMEM_TYPE_EEPROM;
@@ -124,19 +124,20 @@ static int dipper_eeprom_probe(struct i2c_client *client)
 		return dev_err_probe(dev, PTR_ERR(nvmem),
 				     "failed to register nvmem device\n");
 
-	dev_info(dev, "rear camera EEPROM ready (%u bytes)\n", ee->size);
+	dev_info(dev, "camera EEPROM ready (%u bytes)\n", ee->size);
 	return 0;
 }
 
 static const struct of_device_id dipper_eeprom_of_match[] = {
 	{ .compatible = "xiaomi,dipper-rear-eeprom" },
+	{ .compatible = "xiaomi,dipper-camera-eeprom" },
 	{ }
 };
 MODULE_DEVICE_TABLE(of, dipper_eeprom_of_match);
 
 static struct i2c_driver dipper_eeprom_driver = {
 	.driver = {
-		.name = "dipper-rear-eeprom",
+		.name = "dipper-camera-eeprom",
 		.of_match_table = dipper_eeprom_of_match,
 	},
 	.probe = dipper_eeprom_probe,
@@ -144,5 +145,5 @@ static struct i2c_driver dipper_eeprom_driver = {
 
 module_i2c_driver(dipper_eeprom_driver);
 
-MODULE_DESCRIPTION("Xiaomi Mi 8 rear camera EEPROM nvmem provider");
+MODULE_DESCRIPTION("Xiaomi Mi 8 camera EEPROM nvmem provider");
 MODULE_LICENSE("GPL");

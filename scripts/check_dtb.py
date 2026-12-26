@@ -670,6 +670,55 @@ def main():
           "SLPI firmware-name=slpi.mbn（节点保持 disabled 不编入）",
           str(slist(slpi, "firmware-name")) if slpi else "未找到")
 
+    # 15. r23：PM8998 ADC/ADC_TM 热敏通道 + 板级热区，前摄/IR 相机 EEPROM
+    for addr, label, regval in [("4c", "xo_therm", 0x4c),
+                                ("4d", "cam_therm0", 0x4d),
+                                ("4e", "cam_therm1", 0x4e),
+                                ("4f", "pa_therm0", 0x4f),
+                                ("50", "pa_therm1", 0x50),
+                                ("51", "quiet_therm", 0x51),
+                                ("83", "vph_pwr", 0x83)]:
+        n = ck.find_path(f"/adc@3100/channel@{addr}")
+        ck.ok(n is not None and sval(n, "label") == label and
+              u32s(n, "reg") == [regval],
+              f"pm8998_adc channel@{addr} label={label} reg={regval:#x}",
+              f"{n['path']} label={sval(n, 'label')} reg={u32s(n, 'reg')}"
+              if n else "未找到")
+    for idx, name, ch in [(1, "xo-thermistor@1", "xo_therm"),
+                          (2, "cam0-thermistor@2", "cam_therm0"),
+                          (3, "cam1-thermistor@3", "cam_therm1"),
+                          (4, "pa0-thermistor@4", "pa_therm0"),
+                          (5, "pa1-thermistor@5", "pa_therm1"),
+                          (6, "quiet-thermistor@6", "quiet_therm")]:
+        n = ck.find_path(f"/adc-tm@3400/{name}")
+        ck.ok(n is not None and u32s(n, "reg") == [idx] and
+              len(u32s(n, "io-channels")) >= 2,
+              f"pm8998_adc_tm {name} io-channels 指向 {ch}",
+              f"{n['path']} reg={u32s(n, 'reg')} io={u32s(n, 'io-channels')}"
+              if n else "未找到")
+    for zone in ["/xo-thermal", "/cam0-thermal", "/cam1-thermal",
+                 "/pa0-thermal", "/pa1-thermal", "/quiet-thermal"]:
+        n = ck.find_path(zone)
+        ck.ok(n is not None and len(u32s(n, "thermal-sensors")) >= 2,
+              f"thermal-zones 含 {zone}",
+              f"{n['path']} sensors={u32s(n, 'thermal-sensors')}"
+              if n else "未找到")
+    ee_by_label = {}
+    for n in ck.nodes:
+        if "xiaomi,dipper-camera-eeprom" in slist(n, "compatible") or \
+           "xiaomi,dipper-rear-eeprom" in slist(n, "compatible"):
+            ee_by_label[sval(n, "label")] = n
+    for label, regval in [("dipper_rear_eeprom", 0x50),
+                          ("dipper_front_eeprom", 0x2d),
+                          ("dipper_ir_eeprom", 0x60)]:
+        n = ee_by_label.get(label)
+        ck.ok(n is not None and u32s(n, "reg") == [regval],
+              f"camera EEPROM {label} 存在且 reg={regval:#x}",
+              f"{n['path']} reg={u32s(n, 'reg')}" if n else "未找到")
+        if n:
+            ck.expect_prop(n, "vcc-supply")
+            ck.expect_prop(n, "nvmem-layout") if label == "dipper_rear_eeprom" else None
+
     print(f"\n结果: {ck.passed} 项通过, {ck.failed} 项失败")
     sys.exit(1 if ck.failed else 0)
 

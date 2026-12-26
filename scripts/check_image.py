@@ -92,7 +92,8 @@ REQUIRED_COMPAT_STRINGS = [
     "qcom,pm8150b-vbus-reg", "qcom,smb1355", "fpc,fpc1020",
     "amstaos,tmd2725", "asahi-kasei,ak09918", "bosch,bmp285",
     "invensense,icm20690", "rohm,bu63164", "rohm,bu64753",
-    "xiaomi,dipper-rear-eeprom", "fixed-layout",
+    "xiaomi,dipper-rear-eeprom", "xiaomi,dipper-camera-eeprom",
+    "fixed-layout", "qcom,spmi-adc-tm-hc",
     "qcom,wcn3990-wifi", "qcom,wcn3990-bt",
 ]
 

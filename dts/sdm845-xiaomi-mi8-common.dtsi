@@ -1301,6 +1301,178 @@
 	};
 };
 
+/*
+ * PM8998 ADC / ADC_TM 热敏通道（官方 dipper-p0.dtsi 映射）：
+ *   0x4c xo_therm、0x4d cam_therm0、0x4e cam_therm1、
+ *   0x4f pa_therm0、0x50 pa_therm1、0x51 quiet_therm。
+ * 主线 qcom-spmi-adc-tm5 通过 io-channels 引用 ADC 通道，取代 downstream
+ * 的 chan@xx/qcom,btm-channel-number 旧写法。
+ */
+&pm8998_adc {
+	channel@4c {
+		reg = <ADC5_XO_THERM_100K_PU>;
+		label = "xo_therm";
+		qcom,ratiometric;
+		qcom,hw-settle-time = <200>;
+	};
+
+	channel@4d {
+		reg = <ADC5_AMUX_THM1_100K_PU>;
+		label = "cam_therm0";
+		qcom,ratiometric;
+		qcom,hw-settle-time = <200>;
+	};
+
+	channel@4e {
+		reg = <ADC5_AMUX_THM2_100K_PU>;
+		label = "cam_therm1";
+		qcom,ratiometric;
+		qcom,hw-settle-time = <200>;
+	};
+
+	channel@4f {
+		reg = <ADC5_AMUX_THM3_100K_PU>;
+		label = "pa_therm0";
+		qcom,ratiometric;
+		qcom,hw-settle-time = <200>;
+	};
+
+	channel@50 {
+		reg = <ADC5_AMUX_THM4_100K_PU>;
+		label = "pa_therm1";
+		qcom,ratiometric;
+		qcom,hw-settle-time = <200>;
+	};
+
+	channel@51 {
+		reg = <ADC5_AMUX_THM5_100K_PU>;
+		label = "quiet_therm";
+		qcom,ratiometric;
+		qcom,hw-settle-time = <200>;
+	};
+
+	channel@83 {
+		reg = <ADC5_VPH_PWR>;
+		label = "vph_pwr";
+		qcom,ratiometric;
+		qcom,hw-settle-time = <200>;
+	};
+};
+
+&pm8998_adc_tm {
+	status = "okay";
+
+	xo-thermistor@1 {
+		reg = <1>;
+		io-channels = <&pm8998_adc ADC5_XO_THERM_100K_PU>;
+		qcom,ratiometric;
+		qcom,hw-settle-time-us = <200>;
+	};
+
+	cam0-thermistor@2 {
+		reg = <2>;
+		io-channels = <&pm8998_adc ADC5_AMUX_THM1_100K_PU>;
+		qcom,ratiometric;
+		qcom,hw-settle-time-us = <200>;
+	};
+
+	cam1-thermistor@3 {
+		reg = <3>;
+		io-channels = <&pm8998_adc ADC5_AMUX_THM2_100K_PU>;
+		qcom,ratiometric;
+		qcom,hw-settle-time-us = <200>;
+	};
+
+	pa0-thermistor@4 {
+		reg = <4>;
+		io-channels = <&pm8998_adc ADC5_AMUX_THM3_100K_PU>;
+		qcom,ratiometric;
+		qcom,hw-settle-time-us = <200>;
+	};
+
+	pa1-thermistor@5 {
+		reg = <5>;
+		io-channels = <&pm8998_adc ADC5_AMUX_THM4_100K_PU>;
+		qcom,ratiometric;
+		qcom,hw-settle-time-us = <200>;
+	};
+
+	quiet-thermistor@6 {
+		reg = <6>;
+		io-channels = <&pm8998_adc ADC5_AMUX_THM5_100K_PU>;
+		qcom,ratiometric;
+		qcom,hw-settle-time-us = <200>;
+	};
+};
+
+&{/thermal-zones} {
+	xo-thermal {
+		thermal-sensors = <&pm8998_adc_tm 1>;
+		trips {
+			trip-point {
+				temperature = <65000>;
+				hysteresis = <1000>;
+				type = "passive";
+			};
+		};
+	};
+
+	cam0-thermal {
+		thermal-sensors = <&pm8998_adc_tm 2>;
+		trips {
+			trip-point {
+				temperature = <65000>;
+				hysteresis = <1000>;
+				type = "passive";
+			};
+		};
+	};
+
+	cam1-thermal {
+		thermal-sensors = <&pm8998_adc_tm 3>;
+		trips {
+			trip-point {
+				temperature = <65000>;
+				hysteresis = <1000>;
+				type = "passive";
+			};
+		};
+	};
+
+	pa0-thermal {
+		thermal-sensors = <&pm8998_adc_tm 4>;
+		trips {
+			trip-point {
+				temperature = <65000>;
+				hysteresis = <1000>;
+				type = "passive";
+			};
+		};
+	};
+
+	pa1-thermal {
+		thermal-sensors = <&pm8998_adc_tm 5>;
+		trips {
+			trip-point {
+				temperature = <65000>;
+				hysteresis = <1000>;
+				type = "passive";
+			};
+		};
+	};
+
+	quiet-thermal {
+		thermal-sensors = <&pm8998_adc_tm 6>;
+		trips {
+			trip-point {
+				temperature = <65000>;
+				hysteresis = <1000>;
+				type = "passive";
+			};
+		};
+	};
+};
+
 // REVIEW(Krey): Taken from beryllium, unsure if it's correct
 &pm8998_gpios {
 	vol_up_pin_a: vol-up-active-state {
@@ -2036,7 +2208,8 @@
 
 /* WCD9340 codec：主线有 sound/soc/codecs/wcd934x.c 和 MFD 驱动，
  * 这里按 beryllium 的参数接上。reset 走 tlmm 64，5 路供电统一吃 SMPS4（1.8V）。
- * 外放 PA（ti,tas2559）主线没有驱动，先不接，耳机/听筒/麦克走 codec。
+ * 外放 PA 是 ti,tas2557（i2c5@4c，见下方 TAS2557 节点和 sound 卡），
+ * 耳机/听筒/麦克走 WCD9340（SLIMBUS）。
  */
 &wcd9340 {
 	status = "okay";
@@ -2306,6 +2479,21 @@
 &cci_i2c1 {
 	status = "okay";
 
+	/*
+	 * 前摄模组 EEPROM：官方 dipper MP v2.1 DTS 在 CCI1、7-bit 0x2d
+	 * （slave-addr 0x5a）。不在 CCI0 的前摄 S5K3T1 0x2d 总线上，因此
+	 * 不与 S5K3T1 冲突；p0 旧版把前摄 EEPROM 放在 CCI0 会冲突，这里
+	 * 按本机 MP v2.1（board-id 55）布局接。
+	 */
+	eeprom@2d {
+		compatible = "xiaomi,dipper-camera-eeprom";
+		reg = <0x2d>;
+		size = <8192>;
+		read-only;
+		label = "dipper_front_eeprom";
+		vcc-supply = <&cam_iovdd>;
+	};
+
 	camera@10 {
 		compatible = "samsung,s5k3m3";
 		reg = <0x10>;
@@ -2412,6 +2600,20 @@
 				reg = <0x1 0x1>;
 			};
 		};
+	};
+
+	/*
+	 * IR 摄像头模组 EEPROM：官方 dipper MP DTS 在 CCI0 0x60（8-bit 0xc0）。
+	 * 与 CCI1 0x60 的 OV7251 传感器不在同一条总线上；IR 校准数据通过
+	 * nvmem 暴露给用户态（/sys/bus/nvmem/devices/...）。
+	 */
+	eeprom@60 {
+		compatible = "xiaomi,dipper-camera-eeprom";
+		reg = <0x60>;
+		size = <8192>;
+		read-only;
+		label = "dipper_ir_eeprom";
+		vcc-supply = <&cam_iovdd>;
 	};
 
 	/* 主摄 VCM：SEMCO 模组为 AK7372（lens@c），LITEON 模组为 ROHM BU64753（lens@76） */

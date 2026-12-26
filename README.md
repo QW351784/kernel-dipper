@@ -9,6 +9,16 @@ Xiaomi Mi8 (dipper / SDM845) 的 mainline 7.4 编译仓库。
 
 构建方式：GitHub Actions（`ubuntu-24.04` runner）。产物为 `sdm845-xiaomi-mi8-dipper.dtb`。
 
+## 补齐 PM8998 热敏通道/热区并接上前摄与 IR 相机 EEPROM（r23，2026-12-26）
+
+- 此前 DTS 没有配置 `&pm8998_adc` / `&pm8998_adc_tm`，也没有板级 `xo/cam/pa/quiet` 热区，只有 SDM845 的 TSENS CPU/GPU 热区；`CONFIG_QCOM_SPMI_ADC_TM5=y` 虽然编进内核，但这些 PM8998 外部热敏电阻通道在 sysfs/thermal 中不存在。r23 按官方 `dipper-p0.dtsi` 的通道映射补全：`0x4c xo_therm`、`0x4d cam_therm0`、`0x4e cam_therm1`、`0x4f pa_therm0`、`0x50 pa_therm1`、`0x51 quiet_therm`，并增加 `0x83 vph_pwr` 电压通道和对应 6 个 `thermal-zones` 节点（65°C passive trip）。
+- 主线 `qcom-spmi-adc-tm5` 使用 `io-channels` 引用 ADC 通道，不沿用 downstream 的 `chan@xx/qcom,btm-channel-number`；DTS 已按主线 `qcom,spmi-adc-tm-hc` 写法连接 `&pm8998_adc` 与 `&pm8998_adc_tm`。
+- 相机 EEPROM 驱动泛化为 `xiaomi,dipper-camera-eeprom`（保留 `xiaomi,dipper-rear-eeprom` 兼容），新增：
+  - 前摄 EEPROM：CCI1 7-bit `0x2d`（官方 MP v2.1 布局，避开 CCI0 上的 S5K3T1 `0x2d`），label `dipper_front_eeprom`；
+  - IR 摄像头 EEPROM：CCI0 7-bit `0x60`（官方 MP 布局，与 CCI1 上的 OV7251 `0x60` 不在同一条总线），label `dipper_ir_eeprom`；
+  - 后摄主 EEPROM 保持 CCI0 `0x50`。辅助长焦 EEPROM 官方 DTS 同样写 CCI0 `0x50`，与主摄地址冲突，暂不接。
+- `check_dtb.py` 增加 7 个 ADC 通道、6 个 ADC_TM 通道、6 个热区及 3 个相机 EEPROM 节点断言；`check_image.py` 增加 `xiaomi,dipper-camera-eeprom`、`qcom,spmi-adc-tm-hc` 兼容串断言。同步修正 DTS 中已过时的“TAS2559 没驱动、先不接”的注释（实际外放为 TAS2557 且已接入）。
+
 ## 内嵌 GPU/ADSP/CDSP/IPA/Venus 固件并统一平铺固件名（r22，2026-12-26）
 
 - 此前 `&gpu` 的 `zap-shader`、`&adsp_pas`、`&cdsp_pas`、`&ipa`、`&venus` 在 DTS 里写的是 `qcom/sdm845/mi8/*.mbn`，但 CI 没有下载/内嵌这些文件，AnyKernel3 也不带根文件系统，Android 上 `/lib/firmware` 下没有这个目录，导致 GPU（zap/SQE/GMU）、ADSP 音频 DSP、CDSP、IPA、Venus 视频编解码在启动时都会因 `request_firmware` 失败而停在 probe/probe defer，相关硬件不可用。
