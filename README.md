@@ -9,6 +9,14 @@ Xiaomi Mi8 (dipper / SDM845) 的 mainline 7.4 编译仓库。
 
 构建方式：GitHub Actions（`ubuntu-24.04` runner）。产物为 `sdm845-xiaomi-mi8-dipper.dtb`。
 
+## 补全 TMD2725 光感/距离并纠正传感器总线（r16，2026-12-26）
+
+- 新增 `drivers/iio/light/tmd2725.c`（自写主线 IIO 驱动）：支持 TMD2725（I2C 0x39）ALS 照度与接近感应，暴露 `in_illuminance_input`、`in_intensity0_raw`（photopic）、`in_intensity1_raw`（IR）、`in_proximity_raw` 与 `in_proximity_nearlevel`；默认 `proximity-near-level = <80>`。
+- 按小米8 官方 vendor sensor 配置纠正传感器总线：TMD2725 / AK09918 / BMP285 均走 `i2c1`（QUP1，GPIO17/18）；ICM20690 走 `spi2`（QUP2，CS0，中断 GPIO118）。旧 r15 把三颗 I2C 传感器挂在 `i2c6`，而 `i2c6` 的 GPIO45/46 实际是蓝牙 UART6，属于引脚冲突/总线错误。
+- 新增 `CONFIG_TMD2725=y` 与 `CONFIG_INV_MPU6050_SPI=y`（ICM20690 从 I2C 改为 SPI）；`check_dtb.py`/`check_image.py` 与构建产物校验同步断言 i2c1、spi2、TMD2725 及四颗传感器 compatible。
+- TAS2557 不再声明 `ti,irq-gpios = <&tlmm 30>`/`interrupts-extended`：TAS2557 驱动本身不使用 IRQ，而 GPIO30 是 SPI2 的 QUP2 引脚之一，释放后给 ICM20690 使用。
+- 说明：TMD2725 的 lux 换算使用官方 EVM 露天默认系数（DGF=41、CoefB=0.26、CoefC=0.8、CoefD=0.27）；如与实机玻璃衰减有偏差可在用户态按需校准。主摄 OIS 仍缺主线框架/用户态固件加载链路，未在本轮强行加入。
+
 ## 补全 FPC1020 指纹与 FTS5 FIFO 修复（r15，2026-12-26）
 
 - `drivers/input/fingerprint/fpc1020_tee.c`：从 LineageOS `android_kernel_xiaomi_sdm845` 移植 FPC1020 TEE 平台驱动，适配 7.4 的 `gpio_desc`、`wakeup_source_register` 和 `fb_register_client` API；保留官方 HAL 使用的 sysfs 节点（`device_prepare`、`hw_reset`、`irq_enable`、`screen_status` 等）。

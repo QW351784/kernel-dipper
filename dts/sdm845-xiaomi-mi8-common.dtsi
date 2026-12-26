@@ -1228,19 +1228,19 @@
 	dma-names = "tx", "rx";
 
 	/* Mi 8 的外放是 TI TAS2557（单颗，I2C 0x4c）。
-	 * 原厂 4.9 驱动不能直接搬到 6.18，这里用主线化的 component 驱动；
-	 * reset 是 tlmm76，IRQ 是 tlmm30。
+	 * 原厂 4.9 驱动不能直接搬到 7.4，这里用主线化的 component 驱动；
+	 * reset 是 tlmm76。原厂 DTS 把 IRQ 写成 tlmm30，但 SPI2（ICM20690）
+	 * 的 QUP2 四根引脚就是 GPIO27-30，且本驱动从不使用该 IRQ，故不占用
+	 * GPIO30，留给 spi2 使用。
 	 */
 	tas2557: speaker-amp@4c {
 		compatible = "ti,tas2557";
 		reg = <0x4c>;
 
-		interrupts-extended = <&tlmm 30 IRQ_TYPE_LEVEL_HIGH>;
 		#sound-dai-cells = <0>;
 		sound-name-prefix = "Speaker Amp";
 
 		ti,cdc-reset-gpios = <&tlmm 76 GPIO_ACTIVE_HIGH>;
-		ti,irq-gpios = <&tlmm 30 GPIO_ACTIVE_HIGH>;
 		ti,i2s-bits = <16>;
 		ti,bypass-tmax = <0>;
 
@@ -2485,30 +2485,51 @@
 };
 
 /*
- * 传感器：小米8（dipper）三颗都在主线支持范围内，不需要移植驱动。
- *   加速度/陀螺  invensense,icm20690  → drivers/iio/imu/inv_mpu6050（of_match 已含 icm20690）
- *   电子罗盘    asahi-kasei,ak09918   → drivers/iio/magnetometer/ak8975.c（已含该 ID）
- *   气压计      bosch,bmp285          → drivers/iio/pressure/bmp280（BMP285 与 BMP280 寄存器兼容，靠 ID 补丁复用）
- * 总线按高通参考设计的 se6（i2c@898000）先接；真机 i2cdetect 不对再调总线号。
+ * 传感器（按小米8 官方 vendor sensor 配置总线号）：
+ *   TMD2725 光感/距离  amstaos,tmd2725      → 自写 TMD2725 驱动（ALS + proximity）
+ *   AK09918 电子罗盘    asahi-kasei,ak09918 → drivers/iio/magnetometer/ak8975.c
+ *   BMP285  气压计      bosch,bmp285        → drivers/iio/pressure/bmp280（ID 补丁复用）
+ *   以上三颗官方配置 bus_type=0, bus_instance=1 → I2C QUP1（i2c1，GPIO17/18）。
+ *
+ *   ICM20690 加速度/陀螺 invensense,icm20690 → drivers/iio/imu/inv_mpu6050 SPI
+ *   官方配置 bus_type=1, bus_instance=2, slave_config=0 → SPI QUP2（spi2，CS0）。
+ *
+ * 注意：i2c6（GPIO45/46）在本机是蓝牙 UART6，不能再挂传感器。
+ * SLPI 保持 disabled，由 AP 直接访问这些传感器。
  */
-&i2c6 {
+&i2c1 {
 	status = "okay";
 	clock-frequency = <400000>;
 
-	icm20690@68 {
-		compatible = "invensense,icm20690";
-		reg = <0x68>;
-		/* 中断线暂不接，驱动可退化到轮询；真机确认 GPIO 后补 interrupts */
+	tmd2725@39 {
+		compatible = "amstaos,tmd2725";
+		reg = <0x39>;
+		/* 官方 sensor 配置：near=80, far=50；保留原始 proximity 计数值 */
+		proximity-near-level = <80>;
 	};
 
 	ak09918@c {
 		compatible = "asahi-kasei,ak09918";
 		reg = <0x0c>;
+		/* 官方 IRQ GPIO119 与主摄 IMX363 reset 冲突，驱动用轮询 */
 	};
 
 	bmp285@77 {
 		compatible = "bosch,bmp285";
 		reg = <0x77>;
+	};
+};
+
+&spi2 {
+	status = "okay";
+
+	icm20690@0 {
+		compatible = "invensense,icm20690";
+		reg = <0>;
+		spi-max-frequency = <3300000>;
+
+		interrupt-parent = <&tlmm>;
+		interrupts = <118 IRQ_TYPE_EDGE_RISING>;
 	};
 };
 

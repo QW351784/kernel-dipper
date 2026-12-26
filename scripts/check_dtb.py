@@ -406,15 +406,45 @@ def main():
           "lm3644 pinctrl state 节点存在",
           "lm3644-default-state / lm3644-sleep-state")
 
-    # 11. SLPI：主线无用户态 QMI 消费者，保持 disabled 避免占用传感器 I2C
+    # 11. 传感器：按官方 sensor 配置，I2C 走 QUP1(i2c1)，ICM20690 走 QUP2(spi2)
+    #     SLPI 主线无用户态 QMI 消费者，保持 disabled，避免和 AP 直连抢总线。
     slpi = ck.find_compat("qcom,sdm845-slpi-pas")
     ck.ok(slpi is not None and status(slpi) == "disabled",
-          "SLPI remoteproc 保持 disabled（传感器走 i2c6 直连）",
+          "SLPI remoteproc 保持 disabled（传感器走 i2c1/spi2 直连）",
           f"{slpi['path']} status={status(slpi)}" if slpi else "未找到")
+    i2c1 = ck.find_path("/i2c@884000")
+    ck.ok(i2c1 is not None and status(i2c1) == "okay",
+          "i2c1 status=okay（TMD2725/AK09918/BMP285 直连总线）",
+          i2c1["path"] if i2c1 else "未找到")
     i2c6 = ck.find_path("/i2c@898000")
-    ck.ok(i2c6 is not None and status(i2c6) == "okay",
-          "i2c6 status=okay（ICM20690/AK09918/BMP285 直连总线）",
-          i2c6["path"] if i2c6 else "未找到")
+    ck.ok(i2c6 is not None and status(i2c6) == "disabled",
+          "i2c6 保持 disabled（GPIO45/46 是蓝牙 UART6，不与传感器抢引脚）",
+          f"{i2c6['path']} status={status(i2c6)}" if i2c6 else "未找到")
+    for compat, addr in [("amstaos,tmd2725", 0x39),
+                         ("asahi-kasei,ak09918", 0x0c),
+                         ("bosch,bmp285", 0x77)]:
+        n = ck.find_compat(compat)
+        ck.ok(n is not None and "/i2c@884000/" in n["path"] and
+              u32s(n, "reg") == [addr],
+              f"{compat} 挂在 i2c1 地址 {addr:#x}",
+              f"{n['path']} reg={u32s(n, 'reg')}" if n else "未找到")
+        if compat == "amstaos,tmd2725" and n:
+            ck.ok(u32s(n, "proximity-near-level") == [80],
+                  "TMD2725 proximity-near-level=80",
+                  str(u32s(n, "proximity-near-level")))
+    spi2 = ck.find_path("/spi@888000")
+    ck.ok(spi2 is not None and status(spi2) == "okay",
+          "spi2 status=okay（ICM20690 直连总线）",
+          spi2["path"] if spi2 else "未找到")
+    icm = ck.find_compat("invensense,icm20690")
+    ck.ok(icm is not None and "/spi@888000/" in icm["path"] and
+          u32s(icm, "reg") == [0],
+          "ICM20690 挂在 spi2 CS0",
+          f"{icm['path']} reg={u32s(icm, 'reg')}" if icm else "未找到")
+    if icm:
+        irq = u32s(icm, "interrupts")
+        ck.ok(len(irq) >= 2 and irq[1] == 118,
+              "ICM20690 interrupts=TLMM118", str(irq))
 
     # 12. 指纹：默认 Goodix；FPC DTB 变体切换为 FPC1020（共享 GPIO79，互斥）
     fp_goodix = ck.find_path("/fingerprint_goodix")
@@ -506,11 +536,12 @@ def main():
     tas = ck.find_compat("ti,tas2557")
     if tas:
         rst = u32s(tas, "ti,cdc-reset-gpios")
-        irq = u32s(tas, "ti,irq-gpios")
         ck.ok(len(rst) == 3 and rst[1] == 76,
               "TAS2557 ti,cdc-reset-gpios=TLMM76", str(rst))
-        ck.ok(len(irq) == 3 and irq[1] == 30,
-              "TAS2557 ti,irq-gpios=TLMM30", str(irq))
+        ck.ok("ti,irq-gpios" not in tas["props"] and
+              "interrupts-extended" not in tas["props"],
+              "TAS2557 不占用 GPIO30（让给 SPI2 ICM20690）",
+              f"irq props={[p for p in tas['props'] if 'irq' in p]}")
     atmel = ck.find_compat("atmel,maxtouch")
     ck.ok(atmel is not None and status(atmel) == "disabled",
           "Atmel mXT640U 备用节点存在且默认 disabled（避免与 FTS5 抢 IRQ31）",
