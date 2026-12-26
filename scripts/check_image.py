@@ -56,8 +56,8 @@ REQUIRED_CONFIGS = [
     "CHARGER_QCOM_SMB2", "CHARGER_SMB1355", "BATTERY_PMI8998_FG",
     "INPUT_QCOM_SPMI_HAPTICS", "LEDS_LM3644",
     # 摄像头 / 显示 / 视频
-    "VIDEO_QCOM_CAMSS", "V4L2_CCI_I2C", "VIDEO_IMX363", "VIDEO_S5K3M3",
-    "VIDEO_S5K3T1", "VIDEO_OV7251", "VIDEO_AK7375",
+    "VIDEO_QCOM_CAMSS", "V4L2_CCI_I2C", "VIDEO_IMX363", "VIDEO_BU63164",
+    "VIDEO_S5K3M3", "VIDEO_S5K3T1", "VIDEO_OV7251", "VIDEO_AK7375",
     "VIDEO_QCOM_VENUS", "VIDEOBUF2_DMA_CONTIG",
     "DRM_MSM",
     # Android Binder（7.4 主线已移除 C 实现，由仓库 overlay 回补，必须确认编译进 Image）
@@ -85,7 +85,7 @@ REQUIRED_COMPAT_STRINGS = [
     "qcom,spmi-haptics", "qcom,pm8941-resin", "qcom,pmi8998-typec",
     "qcom,pm8150b-vbus-reg", "qcom,smb1355", "fpc,fpc1020",
     "amstaos,tmd2725", "asahi-kasei,ak09918", "bosch,bmp285",
-    "invensense,icm20690",
+    "invensense,icm20690", "rohm,bu63164",
 ]
 
 # DTB 通用节点/架构伪 compatible：本来就没有同名驱动字符串。

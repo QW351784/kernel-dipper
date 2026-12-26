@@ -415,6 +415,18 @@
 		vin-supply = <&vreg_bob>;
 	};
 
+	/* 主摄 OIS 供电：TLMM50，2.8V，官方 camera_ois_regulator */
+	camera_ois_reg: camera-ois-regulator {
+		compatible = "regulator-fixed";
+		regulator-name = "camera_ois_regulator";
+		regulator-min-microvolt = <2800000>;
+		regulator-max-microvolt = <2800000>;
+		regulator-enable-ramp-delay = <100>;
+		gpio = <&tlmm 50 GPIO_ACTIVE_HIGH>;
+		enable-active-high;
+		vin-supply = <&vreg_bob>;
+	};
+
 	battery: battery {
 		compatible = "simple-battery";
 
@@ -2369,6 +2381,28 @@
 		reg = <0x0c>;
 		vdd-supply = <&actuator_rear_reg>;
 		vio-supply = <&cam_iovdd>;
+		status = "okay";
+	};
+
+	/*
+	 * 主摄 OIS：ROHM BU63164，CCI0 7-bit 地址 0x0e；供电 TLMM50 2.8V，
+	 * 时钟与主摄共用 CAM_CC_MCLK0_CLK（24MHz）。固件 dipper_ois.prog/.coeff
+	 * 需从 vendor 分区拷贝到目标系统 /lib/firmware（LITEON 模组可用
+	 * firmware-name = "dipper_ois_liteon" 覆盖）。
+	 */
+	ois@e {
+		compatible = "rohm,bu63164";
+		reg = <0x0e>;
+
+		vdd-supply = <&camera_ois_reg>;
+
+		clocks = <&clock_camcc CAM_CC_MCLK0_CLK>;
+		clock-names = "xclk";
+		clock-frequency = <24000000>;
+		assigned-clocks = <&clock_camcc CAM_CC_MCLK0_CLK>;
+		assigned-clock-rates = <24000000>;
+
+		firmware-name = "dipper_ois";
 		status = "okay";
 	};
 

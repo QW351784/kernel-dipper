@@ -98,6 +98,12 @@ jobs:
             printf '\nconfig VIDEO_IMX363\n\ttristate "Sony IMX363 sensor support"\n\tselect V4L2_CCI_I2C\n\thelp\n\t  Sony IMX363 12MP CMOS sensor for Xiaomi Mi 8 (dipper).\n' >> kernel/drivers/media/i2c/Kconfig
           grep -q "CONFIG_VIDEO_IMX363" kernel/drivers/media/i2c/Makefile || \
             echo 'obj-$(CONFIG_VIDEO_IMX363) += imx363.o' >> kernel/drivers/media/i2c/Makefile
+          # 主摄 OIS：ROHM BU63164（CCI0 0x0e，官方 dipper_ois 固件下载/调参时序）
+          cp -v drivers/media/i2c/bu63164.c kernel/drivers/media/i2c/
+          grep -q "config VIDEO_BU63164" kernel/drivers/media/i2c/Kconfig || \
+            printf '\nconfig VIDEO_BU63164\n\ttristate "ROHM BU63164 OIS controller"\n\tdepends on I2C\n\tselect V4L2_CCI_I2C\n\thelp\n\t  ROHM BU63164 optical image stabilization controller on Xiaomi Mi 8 (dipper).\n' >> kernel/drivers/media/i2c/Kconfig
+          grep -q "CONFIG_VIDEO_BU63164" kernel/drivers/media/i2c/Makefile || \
+            echo 'obj-$(CONFIG_VIDEO_BU63164) += bu63164.o' >> kernel/drivers/media/i2c/Makefile
           # 副摄 S5K3M3 / 前摄 S5K3T1（sdm845-mainline 社区驱动）
           cp -v drivers/media/i2c/s5k3m3.c drivers/media/i2c/s5k3m3-regs.h \
                 drivers/media/i2c/s5k3t1.c kernel/drivers/media/i2c/
@@ -240,6 +246,7 @@ jobs:
             --enable QCOM_RPMH \
             --enable ARM_QCOM_CPUFREQ_HW \
             --enable VIDEO_IMX363 \
+            --enable VIDEO_BU63164 \
             --enable VIDEO_S5K3M3 \
             --enable VIDEO_S5K3T1 \
             --enable SND_SOC_TAS2557 \
@@ -367,7 +374,7 @@ jobs:
           make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- olddefconfig
           echo "=== 关键配置确认 ==="
           grep -E "^(CONFIG_(LEDS_CLASS|LEDS_CLASS_MULTICOLOR|LEDS_CLASS_FLASH|LEDS_LM3644|LEDS_QCOM_LPG|LEDS_QCOM_FLASH|INPUT_PM8941_PWRKEY|INPUT_QCOM_SPMI_HAPTICS|VIDEO_OV7251|VIDEO_AK7375|PWM|QCOM_PBS)=|# CONFIG_(LEDS_QCOM_LPG|INPUT_QCOM_SPMI_HAPTICS|VIDEO_OV7251|VIDEO_AK7375) is not set)" .config
-          grep -E "^(CONFIG_(CHARGER_QCOM_SMB2|CHARGER_SMB1355|BATTERY_PMI8998_FG|POWER_SUPPLY|MFD_SPMI_PMIC|IIO|TMD2725|INV_MPU6050_SPI|TOUCHSCREEN_STMFTS|EROFS_FS|ANDROID_BINDERFS|ANDROID_BINDER_IPC|DM_VERITY|ATH10K|QCOM_Q6V5_MSS|CHARGER_QCOM_SMBB|LOCALVERSION|DRM_PANEL_SAMSUNG_EA8074|REGULATOR_QCOM_LABIBB|VIDEO_IMX363|SND_SOC_TAS2557|DMABUF_HEAPS|DMABUF_HEAPS_CMA|ION_COMPAT|INPUT_FINGERPRINT)=|# CONFIG_(DRM_PANEL_SAMSUNG_EA8074|REGULATOR_QCOM_LABIBB|VIDEO_IMX363) is not set)" .config
+          grep -E "^(CONFIG_(CHARGER_QCOM_SMB2|CHARGER_SMB1355|BATTERY_PMI8998_FG|POWER_SUPPLY|MFD_SPMI_PMIC|IIO|TMD2725|INV_MPU6050_SPI|TOUCHSCREEN_STMFTS|EROFS_FS|ANDROID_BINDERFS|ANDROID_BINDER_IPC|DM_VERITY|ATH10K|QCOM_Q6V5_MSS|CHARGER_QCOM_SMBB|LOCALVERSION|DRM_PANEL_SAMSUNG_EA8074|REGULATOR_QCOM_LABIBB|VIDEO_IMX363|VIDEO_BU63164|SND_SOC_TAS2557|DMABUF_HEAPS|DMABUF_HEAPS_CMA|ION_COMPAT|INPUT_FINGERPRINT)=|# CONFIG_(DRM_PANEL_SAMSUNG_EA8074|REGULATOR_QCOM_LABIBB|VIDEO_IMX363|VIDEO_BU63164) is not set)" .config
           echo "=== 音频/蓝牙/WiFi 全链 ==="
           grep -E "^CONFIG_(SOUND|SND|SND_SOC|SND_SOC_SDM845|SND_SOC_QDSP6|SND_SOC_WCD934X|QCOM_APR|SLIMBUS|MFD_WCD934X|SOUNDWIRE|BT|BT_QCA|BT_HCIUART|BT_HCIUART_QCA|ATH10K|ATH10K_PCI|MAC80211|CFG80211)=" .config
           echo "=== 显示/存储/远程处理器 ==="
@@ -443,7 +450,7 @@ jobs:
           echo "=== Image 字节数 ==="
           stat -c %s arch/arm64/boot/Image
           echo "=== 驱动编译进 Image 的符号 ==="
-          for s in 'qcom,spmi-haptics' 'qcom,pm8941-resin' 'st,stmfts5' 'nxp,nxp-nci-i2c' 'sony,imx363' 'samsung,s5k3m3' 'samsung,s5k3t1' 'ovti,ov7251' 'asahi-kasei,ak7372' 'ti,tas2557' 'qcom,pmi8998-typec' 'qcom,pm8150b-vbus-reg' 'qcom,smb1355' 'ti,lm3644' 'fpc,fpc1020' 'amstaos,tmd2725' 'asahi-kasei,ak09918' 'bosch,bmp285' 'invensense,icm20690'; do
+          for s in 'qcom,spmi-haptics' 'qcom,pm8941-resin' 'st,stmfts5' 'nxp,nxp-nci-i2c' 'sony,imx363' 'rohm,bu63164' 'samsung,s5k3m3' 'samsung,s5k3t1' 'ovti,ov7251' 'asahi-kasei,ak7372' 'ti,tas2557' 'qcom,pmi8998-typec' 'qcom,pm8150b-vbus-reg' 'qcom,smb1355' 'ti,lm3644' 'fpc,fpc1020' 'amstaos,tmd2725' 'asahi-kasei,ak09918' 'bosch,bmp285' 'invensense,icm20690'; do
             printf '%-28s ' "$s"
             if strings arch/arm64/boot/Image 2>/dev/null | grep -qF "$s"; then echo "in Image"; else echo "MISSING"; fi
           done

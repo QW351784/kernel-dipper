@@ -9,13 +9,22 @@ Xiaomi Mi8 (dipper / SDM845) 的 mainline 7.4 编译仓库。
 
 构建方式：GitHub Actions（`ubuntu-24.04` runner）。产物为 `sdm845-xiaomi-mi8-dipper.dtb`。
 
+## 补全主摄 OIS：ROHM BU63164（r17，2026-12-26）
+
+- 主摄 OIS 控制器确认为 ROHM **BU63164**（CCI master0，7-bit 地址 `0x0e`；不是自动对焦 VCM，VCM 仍是 AK7372）。新增主线 I2C 驱动 `drivers/media/i2c/bu63164.c`（`CONFIG_VIDEO_BU63164=y`，`select V4L2_CCI_I2C`），通过 `devm_cci_regmap_init_i2c()` 走 CCI 总线。
+- 上电/下载时序按小米8 官方 `msm_ois.c` 与 `com.qti.sensormodule.imx363.bin` 实现：VCOSET0（24MHz 输入、36MHz FVCO）→ 0x80 下载 `dipper_ois.prog`（每块 10 字节）→ 轮询 `OIS_STS` bit2 → 0x88 下载 `dipper_ois.coeff` → VCOSET1 → 官方 0x84b/0x855 调参序列（0x847f 最终 0x0d0d）。驱动加载完成后先写 `0x847f=0x0c0c` 保持位置伺服开、OIS 关。
+- 新增 DTS 节点：`camera_ois_reg`（TLMM50，2.8V，`vin-supply=<&vreg_bob>`，对应官方 `camera_ois_regulator`）和 `&cci_i2c0` 下的 `ois@e`（`compatible="rohm,bu63164"`，`vdd-supply`、`CAM_CC_MCLK0_CLK` 24MHz、`firmware-name="dipper_ois"`）。
+- 固件文件 `dipper_ois.prog`（4615 字节）和 `dipper_ois.coeff`（481 字节）来自 vendor 分区，不在本仓库提交；目标系统需把它们放到 `/lib/firmware/`（或 `/lib/firmware/updates/`）。LITEON 主摄模组可把节点 `firmware-name` 改为 `"dipper_ois_liteon"` 并使用 `dipper_ois_liteon.prog/.coeff`。
+- 用户态接口（`/sys/bus/i2c/devices/0-000e/`）：`enable`（写 1 上电、下载固件并写 `EQCTL=0x0d0d` 开启 OIS；写 0 写回 `0x0c0c` 并断电）、`status`（`OIS_STS` 十六进制值或 `powered-off`）、`firmware_version`、`coeff_version`。由于主线暂无相机 OIS 管线消费者，默认 probe 不上电，由用户态在相机启用时写 `enable=1`。
+- `check_dtb.py`、`check_image.py` 与工作流同步校验 `VIDEO_BU63164`、`rohm,bu63164`、CCI0 0x0e、24MHz 时钟、`dipper_ois` 固件名及 TLMM50 OIS 供电。
+
 ## 补全 TMD2725 光感/距离并纠正传感器总线（r16，2026-12-26）
 
 - 新增 `drivers/iio/light/tmd2725.c`（自写主线 IIO 驱动）：支持 TMD2725（I2C 0x39）ALS 照度与接近感应，暴露 `in_illuminance_input`、`in_intensity0_raw`（photopic）、`in_intensity1_raw`（IR）、`in_proximity_raw` 与 `in_proximity_nearlevel`；默认 `proximity-near-level = <80>`。
 - 按小米8 官方 vendor sensor 配置纠正传感器总线：TMD2725 / AK09918 / BMP285 均走 `i2c1`（QUP1，GPIO17/18）；ICM20690 走 `spi2`（QUP2，CS0，中断 GPIO118）。旧 r15 把三颗 I2C 传感器挂在 `i2c6`，而 `i2c6` 的 GPIO45/46 实际是蓝牙 UART6，属于引脚冲突/总线错误。
 - 新增 `CONFIG_TMD2725=y` 与 `CONFIG_INV_MPU6050_SPI=y`（ICM20690 从 I2C 改为 SPI）；`check_dtb.py`/`check_image.py` 与构建产物校验同步断言 i2c1、spi2、TMD2725 及四颗传感器 compatible。
 - TAS2557 不再声明 `ti,irq-gpios = <&tlmm 30>`/`interrupts-extended`：TAS2557 驱动本身不使用 IRQ，而 GPIO30 是 SPI2 的 QUP2 引脚之一，释放后给 ICM20690 使用。
-- 说明：TMD2725 的 lux 换算使用官方 EVM 露天默认系数（DGF=41、CoefB=0.26、CoefC=0.8、CoefD=0.27）；如与实机玻璃衰减有偏差可在用户态按需校准。主摄 OIS 仍缺主线框架/用户态固件加载链路，未在本轮强行加入。
+- 说明：TMD2725 的 lux 换算使用官方 EVM 露天默认系数（DGF=41、CoefB=0.26、CoefC=0.8、CoefD=0.27）；如与实机玻璃衰减有偏差可在用户态按需校准。主摄 OIS 已在 r17 补为 ROHM BU63164 驱动（见上）。
 
 ## 补全 FPC1020 指纹与 FTS5 FIFO 修复（r15，2026-12-26）
 

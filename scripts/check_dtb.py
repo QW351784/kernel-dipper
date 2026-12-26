@@ -246,6 +246,20 @@ def main():
         ck.expect_node("camera " + c, compat=c)
     ak = [n for n in nodes if "asahi-kasei,ak7372" in slist(n, "compatible")]
     ck.ok(len(ak) >= 2, "VCM ak7372 节点数 >= 2", str(len(ak)))
+    ois = ck.expect_node("OIS rohm,bu63164", compat="rohm,bu63164")
+    if ois:
+        ck.expect_value("/i2c-bus@0/" in ois["path"] and
+                        u32s(ois, "reg") == [0x0e],
+                        "BU63164 OIS 挂在 CCI0 地址 0x0e",
+                        f"{ois['path']} reg={u32s(ois, 'reg')}")
+        ck.expect_prop(ois, "vdd-supply")
+        ck.expect_prop(ois, "clocks")
+        ck.expect_value(u32s(ois, "clock-frequency") == [24000000],
+                        "BU63164 OIS clock-frequency=24MHz",
+                        str(u32s(ois, "clock-frequency")))
+        ck.expect_value(sval(ois, "firmware-name") == "dipper_ois",
+                        "BU63164 OIS firmware-name=dipper_ois",
+                        sval(ois, "firmware-name"))
     camss = ck.find_path("/camss@acb3000")
     ck.ok(camss is not None and status(camss) == "okay", "camss status=okay",
           camss["path"] if camss else "未找到")
@@ -301,6 +315,7 @@ def main():
         ("cam1-dvdd-regulator", 39), ("cam1-vio-regulator", 36),
         ("cam2-avdd-regulator", 80), ("cam2-dvdd-regulator", 9),
         ("ir-vana-regulator", 44), ("camera-ir-ldo-regulator", 22),
+        ("camera-ois-regulator", 50),
     ]:
         n = ck.expect_node(node_name, path="/" + node_name)
         if n:
