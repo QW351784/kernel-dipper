@@ -43,6 +43,13 @@
 #define PWR_ON_SLEEP_MIN_US 100
 #define PWR_ON_SLEEP_MAX_US (PWR_ON_SLEEP_MIN_US + 900)
 
+/* 6.x 起 fb.h 移除了 FB_EVENT_BLANK，只保留 REGISTERED/UNREGISTERED；
+ * 与 Goodix 驱动相同，保留旧值兜底，避免编译失败。
+ */
+#ifndef FB_EVENT_BLANK
+#define FB_EVENT_BLANK 0x0a
+#endif
+
 static const char * const pctl_names[] = {
 	"fpc1020_reset_reset",
 	"fpc1020_reset_active",
