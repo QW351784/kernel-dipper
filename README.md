@@ -14,7 +14,7 @@ Xiaomi Mi8 (dipper / SDM845) 的 mainline 7.4 编译仓库。
 - 通过 `CONFIG_EXTRA_FIRMWARE` 将 BU63164 OIS 固件内嵌进内核 Image：`dipper_ois.prog`、`dipper_ois.coeff`、`dipper_ois_liteon.prog`、`dipper_ois_liteon.coeff` 四个文件作为 built-in firmware 编入 Image。目标系统不再需要手动复制到 `/lib/firmware/`，驱动 `request_firmware()` 会优先命中内核内嵌固件，`enable=1` 即可完成上电/下载/开启。
 - 固件二进制不提交到仓库；CI 按固定提交 `TheMuppets/proprietary_vendor_xiaomi_dipper@4dcf7f2b` 下载并校验 SHA-256 后再编译，仓库保持仅代码与补丁。
 - `check_image.py` 增加断言：`CONFIG_FW_LOADER=y`、`CONFIG_EXTRA_FIRMWARE` 包含四个固件名、Image 二进制内存在四个固件名。
-- 发布侧再生成单包 AnyKernel3：`Mi8-7.4.0-MI8-7400-r18-AnyKernel3.zip`，内含 `Image.gz-dtb`（默认 Goodix DTB）与 `Image.gz-dtb-fpc`（FPC1020 DTB）。安装脚本在 recovery 中检查 `/vendor/lib64/hw/fingerprint*`、`/system/vendor/lib64/hw/fingerprint*` 自动识别指纹 HAL 并选择对应 DTB；识别不到时默认 Goodix，FPC 机型可在 `/sdcard/fpc_dtb` 放一个空文件强制使用 FPC DTB。
+- 发布侧再生成单包 AnyKernel3：`Mi8-7.4.0-MI8-7400-r18-AnyKernel3.zip`，内含 `Image.gz-dtb`（默认 Goodix DTB）与 `Image.gz-dtb-fpc`（FPC1020 DTB）。安装脚本在 recovery 中先看 `/sdcard/fpc_dtb` 或 `/sdcard/goodix_dtb` 强制指定，再看 `/proc/cmdline` 的 `androidboot.fpsensor=`、property `ro.boot.fpsensor`/`persist.sys.fb.goodix`（MIUI 旧机会带），最后才在 vendor 只存在单一方 HAL 库时据此判断；由于小米8 vendor 通常同时带 `fingerprint.fpc.sdm845.so` 与 `fingerprint.goodix.sdm845.so` 两个库，无法仅按库存在判断，识别不到时默认 Goodix。FPC 机型可在 `/sdcard/fpc_dtb` 放一个空文件强制使用 FPC DTB，Goodix 机型可用 `/sdcard/goodix_dtb` 强制默认 DTB。
 - 至此 `Image` 已含 r17 的 BU63164 驱动 + OIS 固件，单包 AnyKernel3 再合入两套 DTB，一次刷入即可全部到位。
 
 ## 补全主摄 OIS：ROHM BU63164（r17，2026-12-26）
