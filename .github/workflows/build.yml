@@ -224,6 +224,15 @@ jobs:
           # TAS2557 speaker amplifier uCDSP firmware (legacy TI firmware format)
           curl -fsSL --retry 3 --retry-delay 2 -o tas2557_uCDSP.bin \
             https://raw.githubusercontent.com/Akitlove/firmware-xiaomi-dipper/62bc4c28e570ad90cee873d1618cb3633ef956b1/lib/firmware/tas2557_uCDSP.bin
+          # dipper GPU zap shader + Adreno a630 SQE/GMU + ADSP/CDSP/IPA/Venus firmware
+          for f in a630_zap.mbn ipa_fws.mbn venus.mbn cdsp.mbn adsp.mbn; do
+            curl -fsSL --retry 3 --retry-delay 2 -o "$f" \
+              "https://raw.githubusercontent.com/Akitlove/firmware-xiaomi-dipper/62bc4c28e570ad90cee873d1618cb3633ef956b1/lib/firmware/qcom/sdm845/dipper/$f"
+          done
+          for f in a630_sqe.fw a630_gmu.bin; do
+            curl -fsSL --retry 3 --retry-delay 2 -o "$f" \
+              "https://git.kernel.org/pub/scm/linux/kernel/git/firmware/linux-firmware.git/plain/qcom/$f"
+          done
           printf '%s\n' \
             'd8842ed2cb6b55e09bc13a697522700aafe82e02fff2381d69c4b39ee6731f39  dipper_ois.prog' \
             '0e8f0975a155aad63912445f7292580f053a217755f7ba98fe618b0719e6a163  dipper_ois.coeff' \
@@ -234,6 +243,13 @@ jobs:
             '2410840a5d3e8f29b5d0b36e53da6f7cc3e1e4e5e7bfabe7e7cea908d55eb824  crbtfw21.tlv' \
             '12b6244bc3819272c94db4d14beb39edd00b4221638389b9f7da5d902dcb0d1b  crnv21.bin' \
             'fe222ad4af85c30e36264288e5136db93981b432049e669068b0db41f1cd73fe  tas2557_uCDSP.bin' \
+            'cbbe82c129d7575020548571478bf47979f272ccb04cfc21312f672207e36fbc  a630_zap.mbn' \
+            '384a0448272e36b6538cdffdba9315cb316a7bf0337734fa9345fe2020b1fa75  adsp.mbn' \
+            '3e8dffcb822d7816433e39c56514ef812595d4486bac42de6c7dbb45e6684481  cdsp.mbn' \
+            '183d47a154035528a068c30285d14590a8bc9c4368077e2247dba541d0de98dd  ipa_fws.mbn' \
+            '22ac7aadb33fafc78e1d93b2c783cc8cf6159bd8d2714b8847d68f836597b2bb  venus.mbn' \
+            '1c21b527d9183487cc550dabbb3f43e555df5a977a461934fc61f0635a9aa90c  a630_sqe.fw' \
+            'da8d9b1b1f5c1a0b311f32567093b4828f3c80031dd8435f91ac13c664e173a6  a630_gmu.bin' \
             | sha256sum -c -
           ls -l
 
@@ -295,7 +311,7 @@ jobs:
             --enable VIDEO_BU63164 \
             --enable VIDEO_BU64753 \
             --enable FW_LOADER \
-            --set-str EXTRA_FIRMWARE "dipper_ois.prog dipper_ois.coeff dipper_ois_liteon.prog dipper_ois_liteon.coeff board-2.bin firmware-5.bin crbtfw21.tlv crnv21.bin tas2557_uCDSP.bin" \
+            --set-str EXTRA_FIRMWARE "dipper_ois.prog dipper_ois.coeff dipper_ois_liteon.prog dipper_ois_liteon.coeff board-2.bin firmware-5.bin crbtfw21.tlv crnv21.bin tas2557_uCDSP.bin a630_zap.mbn a630_sqe.fw a630_gmu.bin adsp.mbn cdsp.mbn ipa_fws.mbn venus.mbn" \
             --set-str EXTRA_FIRMWARE_DIR "firmware" \
             --enable VIDEO_S5K3M3 \
             --enable VIDEO_S5K3T1 \

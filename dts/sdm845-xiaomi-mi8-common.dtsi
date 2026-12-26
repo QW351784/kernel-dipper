@@ -492,7 +492,7 @@
 	status = "okay";
 
 	// Requires a blob to function
-	firmware-name = "qcom/sdm845/mi8/adsp.mbn";
+	firmware-name = "adsp.mbn";
 };
 
 // TODO(Krey): Check all min and max volts
@@ -1123,7 +1123,7 @@
 
 &cdsp_pas {
 	status = "okay";
-	firmware-name = "qcom/sdm845/mi8/cdsp.mbn";
+	firmware-name = "cdsp.mbn";
 };
 
 &gcc {
@@ -1154,7 +1154,7 @@
 
 	zap-shader {
 		memory-region = <&gpu_mem>;
-		firmware-name = "qcom/sdm845/mi8/a630_zap.mbn";
+		firmware-name = "a630_zap.mbn";
 	};
 };
 
@@ -1226,7 +1226,7 @@
 &ipa {
 	qcom,gsi-loader = "self";
 	memory-region = <&ipa_fw_mem>;
-	firmware-name = "qcom/sdm845/mi8/ipa_fws.mbn";
+	firmware-name = "ipa_fws.mbn";
 	status = "okay";
 };
 
@@ -2031,7 +2031,7 @@
 
 &venus {
 	status = "okay";
-	firmware-name = "qcom/sdm845/mi8/venus.mbn";
+	firmware-name = "venus.mbn";
 };
 
 /* WCD9340 codec：主线有 sound/soc/codecs/wcd934x.c 和 MFD 驱动，
@@ -2214,7 +2214,7 @@
 // };
 
 &slpi_pas {
-	firmware-name = "qcom/sdm845/mi8/slpi.mbn";
+	firmware-name = "slpi.mbn";
 	/*
 	 * 与 taygoth 真机 port 一致先保持关闭：主线没有用户态 SLPI/QMI 传感器
 	 * 消费链路，加载 SLPI 反而可能占用/复位传感器 I2C 总线，导致下面直连的

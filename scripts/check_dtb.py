@@ -640,6 +640,36 @@ def main():
           "sound pinctrl-0 含 quat MI2S SD0+SD1",
           str(len(u32s(snd, "pinctrl-0"))) if snd else "未找到")
 
+    # 14. r22：GPU zap/SQE/GMU、ADSP/CDSP/IPA/Venus 固件统一为平铺 built-in 名
+    for compat, fw in [("qcom,sdm845-adsp-pas", "adsp.mbn"),
+                       ("qcom,sdm845-cdsp-pas", "cdsp.mbn"),
+                       ("qcom,sdm845-ipa", "ipa_fws.mbn"),
+                       ("qcom,sdm845-venus-v2", "venus.mbn")]:
+        n = ck.find_compat(compat)
+        ck.ok(n is not None and status(n) == "okay",
+              f"{compat} 节点存在且 status=okay",
+              f"{n['path']} status={status(n)}" if n else "未找到")
+        if n:
+            ck.expect_value(slist(n, "firmware-name") == [fw],
+                            f"{compat} firmware-name={fw}",
+                            str(slist(n, "firmware-name")))
+    gpu = ck.find_compat("qcom,adreno-630.2")
+    ck.ok(gpu is not None and status(gpu) == "okay",
+          "Adreno 630 GPU 节点存在且 status=okay",
+          f"{gpu['path']} status={status(gpu)}" if gpu else "未找到")
+    zap = ck.find_path("/zap-shader")
+    ck.ok(zap is not None, "GPU zap-shader 子节点存在",
+          zap["path"] if zap else "未找到")
+    if zap:
+        ck.expect_value(slist(zap, "firmware-name") == ["a630_zap.mbn"],
+                        "zap-shader firmware-name=a630_zap.mbn",
+                        str(slist(zap, "firmware-name")))
+        ck.expect_prop(zap, "memory-region")
+    slpi = ck.find_compat("qcom,sdm845-slpi-pas")
+    ck.ok(slpi is not None and slist(slpi, "firmware-name") == ["slpi.mbn"],
+          "SLPI firmware-name=slpi.mbn（节点保持 disabled 不编入）",
+          str(slist(slpi, "firmware-name")) if slpi else "未找到")
+
     print(f"\n结果: {ck.passed} 项通过, {ck.failed} 项失败")
     sys.exit(1 if ck.failed else 0)
 

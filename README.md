@@ -9,6 +9,14 @@ Xiaomi Mi8 (dipper / SDM845) 的 mainline 7.4 编译仓库。
 
 构建方式：GitHub Actions（`ubuntu-24.04` runner）。产物为 `sdm845-xiaomi-mi8-dipper.dtb`。
 
+## 内嵌 GPU/ADSP/CDSP/IPA/Venus 固件并统一平铺固件名（r22，2026-12-26）
+
+- 此前 `&gpu` 的 `zap-shader`、`&adsp_pas`、`&cdsp_pas`、`&ipa`、`&venus` 在 DTS 里写的是 `qcom/sdm845/mi8/*.mbn`，但 CI 没有下载/内嵌这些文件，AnyKernel3 也不带根文件系统，Android 上 `/lib/firmware` 下没有这个目录，导致 GPU（zap/SQE/GMU）、ADSP 音频 DSP、CDSP、IPA、Venus 视频编解码在启动时都会因 `request_firmware` 失败而停在 probe/probe defer，相关硬件不可用。
+- r22 把 DTS 的设备固件统一改为平铺文件名（`a630_zap.mbn`、`adsp.mbn`、`cdsp.mbn`、`ipa_fws.mbn`、`venus.mbn`；`slpi.mbn` 保持 disabled），并在 CI 中按固定提交 `Akitlove/firmware-xiaomi-dipper@62bc4c28` 下载校验后内嵌到 Image：`a630_zap.mbn`（14,256B，SHA-256 `cbbe82c1...`）、`adsp.mbn`（13,533,276B，`384a0448...`）、`cdsp.mbn`（2,835,988B，`3e8dffcb...`）、`ipa_fws.mbn`（33,088B，`183d47a1...`）、`venus.mbn`（898,156B，`22ac7aad...`）。
+- Adreno a630 另外需要 `a630_sqe.fw`（34,188B，`1c21b527...`）和 `a630_gmu.bin`（32,768B，`da8d9b1b...`），从 kernel.org linux-firmware 的 `qcom/` 目录获取并内嵌；`adreno_request_fw()` 本身会先试 `qcom/<name>` 再试平铺 `<name>`，所以内嵌平铺文件名即可命中。
+- `CONFIG_EXTRA_FIRMWARE` 现有 16 个固件（9 个 r21 已有 + 7 个 r22 新增）；`check_image.py` 增加 `QCOM_IPA`、`QCOM_MDT_LOADER`、`QCOM_SCM`、`QCOM_SMEM` 的 `=y` 断言及全部新增固件名存在性校验，`check_dtb.py` 增加 GPU zap、ADSP、CDSP、IPA、Venus 的 `firmware-name`/status 断言。
+- 仍需外部提供的固件保持不变：`modem.mbn`/`mba.mbn`/`modem.mdt` 由 stock modem 分区（`/vendor/firmware_mnt/image`）提供，`wlanmdsp.mbn` 由用户态 `tftpserver` 从同一分区读取；它们不放进 Image（modem 60MB 过大且由 MSS 固件加载链按分区文件读取）。
+
 ## 补全 TAS2557 外放固件与 WCN3990 蓝牙固件内嵌（r21，2026-12-26）
 
 - 发现此前 r18~r20 虽然编入了 TAS2557 驱动，但没有内嵌它启动时必须的 `tas2557_uCDSP.bin`，`tas2557_load_firmware()` 会返回 `-ENOENT`，驱动保持 `fw_loaded=false`，播放时直接静音（dmesg 会看到 `firmware unavailable; amplifier will stay muted`）。r21 从固定提交 `Akitlove/firmware-xiaomi-dipper@62bc4c28` 下载并校验该固件（85,460 字节，SHA-256 `fe222ad4af85c30e36264288e5136db93981b432049e669068b0db41f1cd73fe`），通过 `CONFIG_EXTRA_FIRMWARE` 内嵌进 Image，`/sys/bus/i2c/devices/5-004c` 不再需要手动放固件即可解析程序/配置并播放；缺失的可选校准 `ti/tas2557/tas2557_cal.bin` 不影响启动。

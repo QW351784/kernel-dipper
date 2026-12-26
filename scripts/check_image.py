@@ -43,7 +43,8 @@ REQUIRED_CONFIGS = [
     # QRTR / GLINK / remoteproc / fastrpc
     "QRTR", "QRTR_SMD", "QCOM_PMIC_GLINK", "QCOM_PD_MAPPER",
     "QCOM_RMTFS_MEM", "QCOM_FASTRPC", "QCOM_SOCINFO", "QCOM_Q6V5_MSS",
-    "QCOM_Q6V5_PAS", "QCOM_IOMMU", "ARM_SMMU",
+    "QCOM_Q6V5_PAS", "QCOM_IPA", "QCOM_MDT_LOADER", "QCOM_SCM",
+    "QCOM_SMEM", "QCOM_IOMMU", "ARM_SMMU",
     # 音频
     "SLIMBUS", "SLIM_QCOM_NGD_CTRL", "MFD_WCD934X", "SND_SOC_WCD934X",
     "SND_SOC_SDM845", "GPIO_WCD934X", "SOUNDWIRE", "SOUNDWIRE_QCOM",
@@ -138,7 +139,9 @@ def main():
     for fw in ("dipper_ois.prog", "dipper_ois.coeff",
                "dipper_ois_liteon.prog", "dipper_ois_liteon.coeff",
                "board-2.bin", "firmware-5.bin",
-               "crbtfw21.tlv", "crnv21.bin", "tas2557_uCDSP.bin"):
+               "crbtfw21.tlv", "crnv21.bin", "tas2557_uCDSP.bin",
+               "a630_zap.mbn", "a630_sqe.fw", "a630_gmu.bin",
+               "adsp.mbn", "cdsp.mbn", "ipa_fws.mbn", "venus.mbn"):
         check(fw in extra_fw, f"CONFIG_EXTRA_FIRMWARE 含 {fw}", str(extra_fw))
         check(fw.encode() in image, f"Image 内嵌固件 {fw}")
 
