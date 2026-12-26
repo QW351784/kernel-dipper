@@ -1,0 +1,31 @@
+From: Xiaomi Mi 8 mainline port <maintainer@kernel-dipper.local>
+Date: Sat, 26 Dec 2026 19:00:00 +0800
+Subject: [PATCH] ath10k: try flat firmware filename fallback for dipper
+
+On Xiaomi Mi 8 (dipper), WCN3990 board-2.bin and firmware-5.bin are
+embedded directly into the kernel Image as flat built-in firmware names
+via CONFIG_EXTRA_FIRMWARE, because the Android firmware tree does not
+contain /lib/firmware/ath10k/WCN3990/hw1.0/. ath10k_fetch_fw_file()
+only tried <dir>/<board_name>/<file> and <dir>/<file>; add a final
+fallback requesting <file> directly. It is a no-op when a normal path
+exists.
+
+Signed-off-by: Xiaomi Mi 8 mainline port <maintainer@kernel-dipper.local>
+---
+--- a/drivers/net/wireless/ath/ath10k/core.c
++++ b/drivers/net/wireless/ath/ath10k/core.c
+@@ -960,6 +960,14 @@
+ 	ret = firmware_request_nowarn(&fw, filename, ar->dev);
+ 	ath10k_dbg(ar, ATH10K_DBG_BOOT, "boot fw request '%s': %d\n",
+ 		   filename, ret);
++	if (!ret)
++		return fw;
++
++	/* dipper: WCN3990 firmware is embedded as flat names via EXTRA_FIRMWARE */
++	snprintf(filename, sizeof(filename), "%s", file);
++	ret = firmware_request_nowarn(&fw, filename, ar->dev);
++	ath10k_dbg(ar, ATH10K_DBG_BOOT, "boot fw request '%s': %d\n",
++		   filename, ret);
+ 	if (ret)
+ 		return ERR_PTR(ret);
+ 

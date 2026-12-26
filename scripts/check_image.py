@@ -39,6 +39,7 @@ REQUIRED_CONFIGS = [
     "PHY_QCOM_QMP_COMBO", "PHY_QCOM_QMP_USB", "PHY_QCOM_QUSB2",
     "USB_DWC3_QCOM", "TYPEC", "TYPEC_QCOM_PMIC", "TYPEC_TCPCI",
     "TYPEC_UCSI", "UCSI_PMIC_GLINK", "PCIE_QCOM", "ATH10K_PCI",
+    "ATH10K_SNOC", "BT_QCA", "BT_HCIUART_QCA",
     # QRTR / GLINK / remoteproc / fastrpc
     "QRTR", "QRTR_SMD", "QCOM_PMIC_GLINK", "QCOM_PD_MAPPER",
     "QCOM_RMTFS_MEM", "QCOM_FASTRPC", "QCOM_SOCINFO", "QCOM_Q6V5_MSS",
@@ -91,6 +92,7 @@ REQUIRED_COMPAT_STRINGS = [
     "amstaos,tmd2725", "asahi-kasei,ak09918", "bosch,bmp285",
     "invensense,icm20690", "rohm,bu63164", "rohm,bu64753",
     "xiaomi,dipper-rear-eeprom", "fixed-layout",
+    "qcom,wcn3990-wifi", "qcom,wcn3990-bt",
 ]
 
 # DTB 通用节点/架构伪 compatible：本来就没有同名驱动字符串。
@@ -134,7 +136,8 @@ def main():
 
     extra_fw = cfg.get("EXTRA_FIRMWARE", "").strip('"').split()
     for fw in ("dipper_ois.prog", "dipper_ois.coeff",
-               "dipper_ois_liteon.prog", "dipper_ois_liteon.coeff"):
+               "dipper_ois_liteon.prog", "dipper_ois_liteon.coeff",
+               "board-2.bin", "firmware-5.bin"):
         check(fw in extra_fw, f"CONFIG_EXTRA_FIRMWARE 含 {fw}", str(extra_fw))
         check(fw.encode() in image, f"Image 内嵌固件 {fw}")
 

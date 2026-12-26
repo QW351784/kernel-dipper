@@ -180,6 +180,33 @@ def main():
     ck.ok(ck.find_compat("qcom,sdm845-mss-pil") is not None,
           "mss-pil compatible 存在", "qcom,sdm845-mss-pil")
 
+    # 3b. WCN3990 WiFi（SNOC）+ 蓝牙；Mi 8 没有 QCA6174，PCIe0 必须关闭
+    wifi = ck.find_compat("qcom,wcn3990-wifi")
+    ck.ok(wifi is not None and status(wifi) == "okay",
+          "wifi qcom,wcn3990-wifi status=okay",
+          f"{wifi['path']} status={status(wifi)}" if wifi else "未找到")
+    if wifi:
+        for prop in ("vdd-0.8-cx-mx-supply", "vdd-1.8-xo-supply",
+                     "vdd-1.3-rfa-supply", "vdd-3.3-ch0-supply",
+                     "qcom,snoc-host-cap-skip-quirk"):
+            ck.expect_prop(wifi, prop)
+    bt = ck.find_compat("qcom,wcn3990-bt")
+    ck.ok(bt is not None and status(bt) == "okay",
+          "bluetooth qcom,wcn3990-bt status=okay",
+          f"{bt['path']} status={status(bt)}" if bt else "未找到")
+    if bt:
+        for prop in ("vddio-supply", "vddxo-supply", "vddrf-supply",
+                     "vddch0-supply", "max-speed"):
+            ck.expect_prop(bt, prop)
+    pcies = [n for n in nodes if "qcom,pcie-sdm845" in slist(n, "compatible")]
+    ck.ok(len(pcies) >= 2 and all(status(n) == "disabled" for n in pcies),
+          "所有 PCIe 控制器 disabled（Mi 8 走 WCN3990 SNOC，非 QCA6174 PCIe）",
+          str([(n["path"], status(n)) for n in pcies]))
+    pcie_phys = [n for n in nodes if "qcom,sdm845-qmp-pcie-phy" in slist(n, "compatible")]
+    ck.ok(pcie_phys and all(status(n) == "disabled" for n in pcie_phys),
+          "PCIe0 QMP PHY disabled",
+          str([(n["path"], status(n)) for n in pcie_phys]))
+
     # 4. 音频：WCD9340 MBHC 阈值 + 路由
     n = ck.expect_node("wcd9340", compat="slim217,250")
     if n:

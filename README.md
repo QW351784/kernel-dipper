@@ -9,6 +9,15 @@ Xiaomi Mi8 (dipper / SDM845) 的 mainline 7.4 编译仓库。
 
 构建方式：GitHub Actions（`ubuntu-24.04` runner）。产物为 `sdm845-xiaomi-mi8-dipper.dtb`。
 
+## 纠正 WiFi 为 WCN3990 并补全 WiFi/蓝牙固件链路（r20，2026-12-26）
+
+- 纠正 r19 及更早的错误判断：小米 8 的无线芯片是 **Qualcomm WCN3990（SNOC，ath10k_snoc）**，不是 QCA6174（PCIe）。依据：官方 `dipper-p0.dtsi` 的 `bt_wcn3990` 节点、LineageOS `mi845_defconfig` 只启用 `CONFIG_ICNSS`（WCN3990 路径，无 `CONFIG_CNSS2`）且 `pcie0/pcie1` 都是 disabled、集微拆解 BOM 明确标注 WCN3990。
+- `dts/sdm845-xiaomi-mi8-common.dtsi`：`&wifi` 由 disabled 改为 `okay`，保留 vdd-0.8-cx-mx / vdd-1.8-xo / vdd-1.3-rfa / vdd-3.3-ch0 四路供电，并加上 Mechres 真机验证用的 `qcom,snoc-host-cap-skip-quirk`；`&pcie0` 与 `&pcie0_phy` 改回 disabled（Mi 8 没有 QCA6174，不再误占 PCIe0）。
+- 新增 `patches/0011-ath10k-fetch-fw-flat-fallback.patch`：`ath10k_fetch_fw_file()` 在 `<dir>/<board_name>/<file>` 与 `<dir>/<file>` 都找不到时，再尝试直接请求 `<file>`。这样 `board-2.bin` 与 `firmware-5.bin` 可以作为平铺 built-in firmware 编进 Image，不需要目标系统存在 `/lib/firmware/ath10k/WCN3990/hw1.0/` 目录。
+- CI 按固定提交从 `Akitlove/firmware-xiaomi-dipper` 下载 Mi 8 的 `board-2.bin`（564,024 字节，SHA-256 `974aa16fd0fb9c8b1f395753ded4726f997f81a29da17e36783e819b6eacb404`，内含 `bus=snoc,qmi-board-id=ff` 默认校准项），并从 kernel.org linux-firmware 下载 `firmware-5.bin`（60 字节，SHA-256 `fef6539e0127579536bc977be57a90d018b83f2931fedc3a8870fbe38d6c4127`），与四个 OIS 固件一起通过 `CONFIG_EXTRA_FIRMWARE` 内嵌进 Image。
+- `check_image.py` 新增断言：`CONFIG_ATH10K_SNOC=y`、`CONFIG_BT_QCA=y`、`CONFIG_BT_HCIUART_QCA=y`、Image 含 `qcom,wcn3990-wifi` / `qcom,wcn3990-bt`、`EXTRA_FIRMWARE` 含 `board-2.bin` / `firmware-5.bin`；`check_dtb.py` 新增 wifi/蓝牙节点供电与状态、所有 PCIe 控制器/PHY disabled 断言。
+- 运行时依赖：WiFi 走 MSS 远端处理器 + QMI WLFW，需要 `&mss_pil` 的 `mba.mbn`/`modem.mdt` 加载成功，并且用户态向 modem 提供 `wlanmdsp.mbn`。Android 原厂 `/vendor/firmware_mnt/image/wlanmdsp.mbn` 与 `qcom`/`rmtfs`/`tftp_server` 服务如正常启动即可；非 Android 系统需把 `modem.mbn`、`mba.mbn`、`wlanmdsp.mbn`、`modemr.jsn`、`modemuw.jsn` 放到 `/lib/firmware/qcom/sdm845/Xiaomi/dipper/` 并运行 `rmtfs`/`tqftpserv`/`qrtr-ns`。
+
 ## 补全主摄 EEPROM 与 LITEON 模组支持（r19，2026-12-26）
 
 - 新增 `drivers/nvmem/dipper-eeprom.c` 主摄 EEPROM nvmem 驱动（`CONFIG_DIPPER_CAMERA_EEPROM=y`）：主摄 EEPROM 挂在 CCI0 7-bit 地址 `0x50`，容量 8KB、16 位字地址。由于 `i2c-qcom-cci` 适配器限制单次读最多 12 字节，通用 `at24` 一次读取 60 字节校准数据会被 `-EOPNOTSUPP` 拒绝；本驱动按 12 字节分块读取，并通过 DTS `nvmem-layout`（`fixed-layout`）导出 `calibration@1eb0`（60 字节）与 `vendor-id@1`（1 字节）两个 nvmem cell。

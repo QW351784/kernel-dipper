@@ -203,7 +203,7 @@ jobs:
           grep -q "TMD2725" kernel/drivers/iio/light/Makefile || \
             echo 'obj-$(CONFIG_TMD2725) += tmd2725.o' >> kernel/drivers/iio/light/Makefile
 
-      - name: Fetch OIS firmware (embed into Image via CONFIG_EXTRA_FIRMWARE)
+      - name: Fetch OIS and WCN3990 firmware (embed into Image via CONFIG_EXTRA_FIRMWARE)
         run: |
           mkdir -p kernel/firmware
           cd kernel/firmware
@@ -211,11 +211,18 @@ jobs:
           for f in dipper_ois.prog dipper_ois.coeff dipper_ois_liteon.prog dipper_ois_liteon.coeff; do
             curl -fsSL --retry 3 --retry-delay 2 -o "$f" "$base/$f"
           done
+          # WCN3990 WiFi: dipper calibration board-2.bin (from firmware-xiaomi-dipper) + upstream firmware-5.bin
+          curl -fsSL --retry 3 --retry-delay 2 -o board-2.bin \
+            https://raw.githubusercontent.com/Akitlove/firmware-xiaomi-dipper/62bc4c28e570ad90cee873d1618cb3633ef956b1/lib/firmware/postmarketos/ath10k/WCN3990/hw1.0/board-2.bin
+          curl -fsSL --retry 3 --retry-delay 2 -o firmware-5.bin \
+            https://git.kernel.org/pub/scm/linux/kernel/git/firmware/linux-firmware.git/plain/ath10k/WCN3990/hw1.0/firmware-5.bin
           printf '%s\n' \
             'd8842ed2cb6b55e09bc13a697522700aafe82e02fff2381d69c4b39ee6731f39  dipper_ois.prog' \
             '0e8f0975a155aad63912445f7292580f053a217755f7ba98fe618b0719e6a163  dipper_ois.coeff' \
             '5fe0e348ac9933582a4dcfd4663d96bcb46a2cddffff7190e8df8843b23ebb91  dipper_ois_liteon.prog' \
             '3e77117469a5053a1d77feba639fed8e517ae26414ced37d1d08e3712d060193  dipper_ois_liteon.coeff' \
+            '974aa16fd0fb9c8b1f395753ded4726f997f81a29da17e36783e819b6eacb404  board-2.bin' \
+            'fef6539e0127579536bc977be57a90d018b83f2931fedc3a8870fbe38d6c4127  firmware-5.bin' \
             | sha256sum -c -
           ls -l
 
@@ -277,7 +284,7 @@ jobs:
             --enable VIDEO_BU63164 \
             --enable VIDEO_BU64753 \
             --enable FW_LOADER \
-            --set-str EXTRA_FIRMWARE "dipper_ois.prog dipper_ois.coeff dipper_ois_liteon.prog dipper_ois_liteon.coeff" \
+            --set-str EXTRA_FIRMWARE "dipper_ois.prog dipper_ois.coeff dipper_ois_liteon.prog dipper_ois_liteon.coeff board-2.bin firmware-5.bin" \
             --set-str EXTRA_FIRMWARE_DIR "firmware" \
             --enable VIDEO_S5K3M3 \
             --enable VIDEO_S5K3T1 \

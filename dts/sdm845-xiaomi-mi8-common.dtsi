@@ -2156,26 +2156,36 @@
 	};
 };
 
-// REVIEW(Krey): Taken from 5.12.8 port
-// 小米8 的 WiFi 是 QCA6174（走 PCIe），不是 WCN3990（走 SNOC）
-// 0x18800000 那颗 WCN3990 本机没有，必须关掉，否则占着地址还会 probe 失败
+/*
+ * 小米 8 无线芯片是 Qualcomm WCN3990（SNOC，ath10k_snoc），不是 QCA6174。
+ * 依据：官方 dipper-p0.dtsi 的 bt_wcn3990 节点、LineageOS dipper defconfig
+ * 只有 CONFIG_ICNSS（WCN3990 路径，无 CONFIG_CNSS2）且 pcie0/pcie1 均为
+ * disabled、集微拆解 BOM 明确标注 WCN3990。早期把 &wifi 关掉并把 PCIe0
+ * 打开给 QCA6174 的判断是错的。
+ *
+ * WCN3990 WiFi 走 MSS/modem + QMI WLFW：ath10k_snoc 需要 MSS remoteproc
+ * （mba.mbn + modem.mdt，见 &mss_pil）先启动，再由 QMI 提供 WLFW 服务；
+ * board-2.bin / firmware-5.bin 以平铺文件名内嵌到 Image（CONFIG_EXTRA_FIRMWARE，
+ * 驱动已加 flat fallback）。dipper 的 calibration board 变体是
+ * bus=snoc,qmi-board-id=ff，board-2.bin 取自 Mi 8 固件包并已校验 SHA-256。
+ */
 &wifi {
-	status = "disabled";
+	status = "okay";
 
 	vdd-0.8-cx-mx-supply = <&vreg_l5a_0p8>;
 	vdd-1.8-xo-supply = <&vreg_l7a_1p8>;
 	vdd-1.3-rfa-supply = <&vreg_l17a_1p3>;
 	vdd-3.3-ch0-supply = <&vreg_l25a_3p3>;
+	qcom,snoc-host-cap-skip-quirk;
 };
 
-// WiFi 主通路：QCA6174 挂在 PCIe0，ath10k_pci 靠 PCI 枚举认它
-// 供电 rail 先不写死，PHY 驱动对 supply 是可选依赖；枚举不出来再按报错补
+/* Mi 8 没有 QCA6174，PCIe0/PHY 保持 disabled（与官方 downstream 一致） */
 &pcie0 {
-	status = "okay";
+	status = "disabled";
 };
 
 &pcie0_phy {
-	status = "okay";
+	status = "disabled";
 };
 
 // REVIEW(Krey): Taken from 5.12.8 port, not needed anymore?
