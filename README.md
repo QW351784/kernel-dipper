@@ -9,6 +9,15 @@ Xiaomi Mi8 (dipper / SDM845) 的 mainline 7.4 编译仓库。
 
 构建方式：GitHub Actions（`ubuntu-24.04` runner）。产物为 `sdm845-xiaomi-mi8-dipper.dtb`。
 
+## 以共享地址方式接回前摄/IR 相机 EEPROM（r25，2026-12-27）
+
+- 保留原有 `xiaomi,dipper-rear-eeprom` i2c 驱动用于 CCI0 0x50 的主摄 EEPROM；`dipper-eeprom.c` 新增 `xiaomi,dipper-shared-eeprom` 平台驱动，专门处理与 sensor 同 7-bit 地址的前摄（CCI0 0x2d / S5K3T1）和 IR（CCI1 0x60 / OV7251）EEPROM。
+- 平台节点通过 `i2c-parent` 引用 `&cci_i2c0`/`&cci_i2c1`，`sensor` 引用对应 sensor，`i2c-address` 指定 7-bit 地址，不创建第二个同地址 `i2c_client`，改用 `of_get_i2c_adapter_by_node()` + 直连 `i2c_transfer()`（12 字节分块、16 位字地址）访问。
+- 读取前检查 `sensor` 的 runtime PM：sensor 处于 runtime active（可能正在出图/识别）时返回 `-EBUSY`；sensor 处于 suspend 时其 reset/XSHUTDOWN 已拉低/关断，EEPROM 独占共享地址。读取期间启用共享 `cam_iovdd`（TLMM75 2.8V）供 EEPROM 使用。
+- DTS 给 S5K3T1/OV7251 节点加 label，并在根节点下新增两个 `xiaomi,dipper-shared-eeprom` 节点（`dipper_front_eeprom`、`dipper_ir_eeprom`，各 8192 字节 raw nvmem，`/sys/bus/nvmem/devices/dipper-camera-eepromN/nvmem` 可读）。
+- 后摄辅助 EEPROM 仍未注册：官方 DTS 中它与主摄 EEPROM 同在 CCI0 0x50，且共享 `cam_iovdd`，无法仅靠现有 GPIO/电源时序区分两颗芯片，属已知硬件/时序限制。
+- `check_dtb.py` 第 15 节增加两个 shared EEPROM 节点的 `i2c-parent`/`sensor`/`i2c-address`/`size`/`vcc-supply` 及“不在 i2c-bus 下、无冲突 eeprom@2d/eeprom@60”断言；`check_image.py` 与工作流同步要求 Image 含 `xiaomi,dipper-shared-eeprom`。
+
 ## 修正 AK7372 VCM 协议、补热区限频并清理冲突 EEPROM（r24，2026-12-27）
 
 - 纠正 `scripts/patch-ak7372.py` 的 AK7372 定义：AK7372 实际是 **9 位位置值**（0..511），通过 `0x00/0x01` 两个 8 位寄存器发送（最低位在 `0x01` bit7），`0x02` 写 0 进入工作模式，没有 standby 寄存器位。r23 的补丁误写成 10 位位置值、`0x02=0x40` standby、`focus_pos_max=1023`，只改对焦范围且会写入错误模式值；现改为与主线 `ak7345_cdef` 相同的 9 位/no-standby 参数，并在补丁脚本里做硬失败校验，避免构建期静默跳过。

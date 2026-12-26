@@ -716,17 +716,21 @@ def main():
                 ck.expect_value(len(u32s(cm, "cooling-device")) >= 9,
                                 f"{zone} map0 绑定 CPU0/CPU4/GPU cooling-device",
                                 str(len(u32s(cm, "cooling-device"))))
-    ee_by_label = {}
+    # 后摄主 EEPROM：独立 i2c_client（CCI0 0x50）；前摄/IR EEPROM 与 sensor
+    # 同地址，改由 xiaomi,dipper-shared-eeprom 平台节点直连 CCI 适配器。
+    i2c_ee_by_label = {}
+    shared_ee_by_label = {}
     for n in ck.nodes:
-        if "xiaomi,dipper-camera-eeprom" in slist(n, "compatible") or \
-           "xiaomi,dipper-rear-eeprom" in slist(n, "compatible"):
-            ee_by_label[sval(n, "label")] = n
-    # board 55 的前摄/IR/副摄 EEPROM 与对应 sensor 或主摄 EEPROM 同地址，
-    # 主线静态 I2C 客户端无法共存；只允许不冲突的后摄主 EEPROM。
-    ck.expect_value(set(ee_by_label) == {"dipper_rear_eeprom"},
-                    "camera EEPROM 仅注册后摄主 EEPROM（0x50）",
-                    str(sorted(ee_by_label)))
-    n = ee_by_label.get("dipper_rear_eeprom")
+        comp = slist(n, "compatible")
+        if "xiaomi,dipper-camera-eeprom" in comp or \
+           "xiaomi,dipper-rear-eeprom" in comp:
+            i2c_ee_by_label[sval(n, "label")] = n
+        if "xiaomi,dipper-shared-eeprom" in comp:
+            shared_ee_by_label[sval(n, "label")] = n
+    ck.expect_value(set(i2c_ee_by_label) == {"dipper_rear_eeprom"},
+                    "i2c camera EEPROM 仅注册后摄主 EEPROM（0x50）",
+                    str(sorted(i2c_ee_by_label)))
+    n = i2c_ee_by_label.get("dipper_rear_eeprom")
     ck.ok(n is not None and u32s(n, "reg") == [0x50],
           "camera EEPROM dipper_rear_eeprom 存在且 reg=0x50",
           f"{n['path']} reg={u32s(n, 'reg')}" if n else "未找到")
@@ -736,6 +740,36 @@ def main():
         ck.ok(layout is not None,
               "camera EEPROM dipper_rear_eeprom 含 nvmem-layout 子节点",
               layout["path"] if layout else n["path"])
+    ck.expect_value(set(shared_ee_by_label) ==
+                    {"dipper_front_eeprom", "dipper_ir_eeprom"},
+                    "shared camera EEPROM 注册前摄/IR 两个平台节点",
+                    str(sorted(shared_ee_by_label)))
+    for label, addr in [("dipper_front_eeprom", 0x2d),
+                        ("dipper_ir_eeprom", 0x60)]:
+        n = shared_ee_by_label.get(label)
+        ck.ok(n is not None and u32s(n, "i2c-address") == [addr],
+              f"shared EEPROM {label} i2c-address={addr:#x}",
+              f"{n['path']} addr={u32s(n, 'i2c-address')}"
+              if n else "未找到")
+        if n:
+            ck.expect_value(u32s(n, "size") == [8192],
+                            f"shared EEPROM {label} size=8192",
+                            str(u32s(n, "size")))
+            ck.expect_value(len(u32s(n, "i2c-parent")) == 1 and
+                            u32s(n, "i2c-parent")[0] != 0 and
+                            len(u32s(n, "sensor")) == 1 and
+                            u32s(n, "sensor")[0] != 0,
+                            f"shared EEPROM {label} 绑定 i2c-parent 与 sensor",
+                            f"i2c-parent={u32s(n, 'i2c-parent')} "
+                            f"sensor={u32s(n, 'sensor')}")
+            ck.expect_prop(n, "vcc-supply")
+            ck.expect_value("i2c-bus@" not in n["path"],
+                            f"shared EEPROM {label} 不挂在 i2c 总线下",
+                            n["path"])
+    ck.ok(ck.find_path("/i2c-bus@1/eeprom@2d") is None,
+          "CCI1 上无冲突前摄 eeprom@2d 节点")
+    ck.ok(ck.find_path("/i2c-bus@0/eeprom@60") is None,
+          "CCI0 上无冲突 IR eeprom@60 节点")
 
     print(f"\n结果: {ck.passed} 项通过, {ck.failed} 项失败")
     sys.exit(1 if ck.failed else 0)

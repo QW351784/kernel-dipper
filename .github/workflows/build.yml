@@ -518,7 +518,7 @@ jobs:
           echo "=== Image 字节数 ==="
           stat -c %s arch/arm64/boot/Image
           echo "=== 驱动编译进 Image 的符号 ==="
-          for s in 'qcom,spmi-haptics' 'qcom,pm8941-resin' 'st,stmfts5' 'nxp,nxp-nci-i2c' 'sony,imx363' 'rohm,bu63164' 'rohm,bu64753' 'xiaomi,dipper-rear-eeprom' 'samsung,s5k3m3' 'samsung,s5k3t1' 'ovti,ov7251' 'asahi-kasei,ak7372' 'ti,tas2557' 'qcom,pmi8998-typec' 'qcom,pm8150b-vbus-reg' 'qcom,smb1355' 'ti,lm3644' 'fpc,fpc1020' 'amstaos,tmd2725' 'asahi-kasei,ak09918' 'bosch,bmp285' 'invensense,icm20690' 'dipper_ois.prog' 'dipper_ois.coeff' 'dipper_ois_liteon.prog' 'dipper_ois_liteon.coeff'; do
+          for s in 'qcom,spmi-haptics' 'qcom,pm8941-resin' 'st,stmfts5' 'nxp,nxp-nci-i2c' 'sony,imx363' 'rohm,bu63164' 'rohm,bu64753' 'xiaomi,dipper-rear-eeprom' 'xiaomi,dipper-camera-eeprom' 'xiaomi,dipper-shared-eeprom' 'samsung,s5k3m3' 'samsung,s5k3t1' 'ovti,ov7251' 'asahi-kasei,ak7372' 'ti,tas2557' 'qcom,pmi8998-typec' 'qcom,pm8150b-vbus-reg' 'qcom,smb1355' 'ti,lm3644' 'fpc,fpc1020' 'amstaos,tmd2725' 'asahi-kasei,ak09918' 'bosch,bmp285' 'invensense,icm20690' 'dipper_ois.prog' 'dipper_ois.coeff' 'dipper_ois_liteon.prog' 'dipper_ois_liteon.coeff'; do
             printf '%-28s ' "$s"
             if strings arch/arm64/boot/Image 2>/dev/null | grep -qF "$s"; then echo "in Image"; else echo "MISSING"; fi
           done

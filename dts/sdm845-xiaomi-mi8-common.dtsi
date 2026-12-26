@@ -2524,6 +2524,36 @@
 };
 
 /*
+ * 共享地址相机 EEPROM（前摄 CCI0 0x2d 与 S5K3T1 同地址、IR CCI1 0x60 与
+ * OV7251 同地址）。不注册第二个 i2c_client，改由 dipper-eeprom 平台驱动
+ * 通过 i2c-parent 直接访问 CCI 适配器；sensor 属性用于确认对应 sensor
+ * 处于 runtime suspend（reset/XSHUTDOWN 已拉低/关断）时才读取。
+ */
+&{/} {
+	dipper_front_eeprom: camera-eeprom-front {
+		compatible = "xiaomi,dipper-shared-eeprom";
+		i2c-parent = <&cci_i2c0>;
+		sensor = <&s5k3t1>;
+		i2c-address = <0x2d>;
+		size = <8192>;
+		label = "dipper_front_eeprom";
+		vcc-supply = <&cam_iovdd>;
+		status = "okay";
+	};
+
+	dipper_ir_eeprom: camera-eeprom-ir {
+		compatible = "xiaomi,dipper-shared-eeprom";
+		i2c-parent = <&cci_i2c1>;
+		sensor = <&ov7251>;
+		i2c-address = <0x60>;
+		size = <8192>;
+		label = "dipper_ir_eeprom";
+		vcc-supply = <&cam_iovdd>;
+		status = "okay";
+	};
+};
+
+/*
  * 摄像头链路按官方 dipper-p0-camera-sensor-mtp.dtsi（board 55）：
  *   主摄 IMX363 CCI0 0x1a CSIPHY0 MCLK0 gpio13 reset gpio119
  *   前摄 S5K3T1 CCI0 0x2d CSIPHY2 MCLK2 gpio15 reset gpio104 vana gpio80 vdig pm8998 gpio9
@@ -2532,9 +2562,10 @@
  *
  * EEPROM 说明：board 55 上前摄 EEPROM 与 S5K3T1 都在 CCI0 7-bit 0x2d，
  * IR EEPROM 与 OV7251 都在 CCI1 7-bit 0x60，后摄辅助 EEPROM 与主摄
- * EEPROM 也同为 CCI0 0x50。主线静态 I2C 客户端无法在同一适配器注册两个
- * 相同地址，因此这里只保留不冲突的主摄 EEPROM；前摄/IR/辅助 EEPROM
- * 需后续在 sensor 驱动内做共享地址访问，不能靠换 CCI 总线假接。
+ * EEPROM 也同为 CCI0 0x50。前摄/IR 已由根节点下的
+ * xiaomi,dipper-shared-eeprom 平台节点走直连 CCI 适配器访问；主摄保留
+ * 独立 i2c 客户端 0x50；后摄辅助 EEPROM 与主摄同总线同地址，目前无法在
+ * 不改动硬件时序的前提下静态区分，暂不注册。
  */
 &cci_i2c1 {
 	status = "okay";
@@ -2583,7 +2614,7 @@
 	 * IR 人脸摄像头 OV7251，board 55/p0 与 taygoth 实机一致：
 	 * CCI1、7-bit 地址 0x60、MCLK1、enable-gpios TLMM25。
 	 */
-	camera@60 {
+	ov7251: camera@60 {
 		compatible = "ovti,ov7251";
 		reg = <0x60>;
 
@@ -2649,7 +2680,7 @@
 
 	/*
 	 * IR 摄像头模组 EEPROM 在 board 55 上与 OV7251 同占 CCI1 7-bit 0x60，
-	 * 与 &cci_i2c1 下 OV7251 节点地址冲突，当前不注册；见 camera 链路总注释。
+	 * 由根节点下 dipper_ir_eeprom 平台节点直连 CCI 适配器访问。
 	 */
 
 	/* 主摄 VCM：SEMCO 模组为 AK7372（lens@c），LITEON 模组为 ROHM BU64753（lens@76） */
@@ -2696,7 +2727,7 @@
 		status = "okay";
 	};
 
-	camera@2d {
+	s5k3t1: camera@2d {
 		compatible = "samsung,s5k3t1";
 		reg = <0x2d>;
 
