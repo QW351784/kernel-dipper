@@ -717,7 +717,10 @@ def main():
               f"{n['path']} reg={u32s(n, 'reg')}" if n else "未找到")
         if n:
             ck.expect_prop(n, "vcc-supply")
-            ck.expect_prop(n, "nvmem-layout") if label == "dipper_rear_eeprom" else None
+            if label == "dipper_rear_eeprom":
+                ck.ok("nvmem-layout" in n["props"],
+                      f"camera EEPROM {label} 含 nvmem-layout",
+                      n["path"])
 
     print(f"\n结果: {ck.passed} 项通过, {ck.failed} 项失败")
     sys.exit(1 if ck.failed else 0)
