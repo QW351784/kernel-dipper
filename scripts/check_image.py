@@ -58,6 +58,8 @@ REQUIRED_CONFIGS = [
     # 摄像头 / 显示 / 视频
     "VIDEO_QCOM_CAMSS", "V4L2_CCI_I2C", "VIDEO_IMX363", "VIDEO_BU63164",
     "VIDEO_S5K3M3", "VIDEO_S5K3T1", "VIDEO_OV7251", "VIDEO_AK7375",
+    # OIS 固件内嵌（不再依赖目标系统 /lib/firmware）
+    "FW_LOADER",
     "VIDEO_QCOM_VENUS", "VIDEOBUF2_DMA_CONTIG",
     "DRM_MSM",
     # Android Binder（7.4 主线已移除 C 实现，由仓库 overlay 回补，必须确认编译进 Image）
@@ -126,6 +128,12 @@ def main():
 
     for s in REQUIRED_COMPAT_STRINGS:
         check(s.encode() in image, f"Image 含兼容串 {s}")
+
+    extra_fw = cfg.get("EXTRA_FIRMWARE", "").strip('"').split()
+    for fw in ("dipper_ois.prog", "dipper_ois.coeff",
+               "dipper_ois_liteon.prog", "dipper_ois_liteon.coeff"):
+        check(fw in extra_fw, f"CONFIG_EXTRA_FIRMWARE 含 {fw}", str(extra_fw))
+        check(fw.encode() in image, f"Image 内嵌固件 {fw}")
 
     nodes = parse_fdt(dtb_path)
     unmatched = []

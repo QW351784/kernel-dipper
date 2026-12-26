@@ -9,6 +9,14 @@ Xiaomi Mi8 (dipper / SDM845) 的 mainline 7.4 编译仓库。
 
 构建方式：GitHub Actions（`ubuntu-24.04` runner）。产物为 `sdm845-xiaomi-mi8-dipper.dtb`。
 
+## 合入为一体：内嵌 OIS 固件 + 单包 AnyKernel3（r18，2026-12-26）
+
+- 通过 `CONFIG_EXTRA_FIRMWARE` 将 BU63164 OIS 固件内嵌进内核 Image：`dipper_ois.prog`、`dipper_ois.coeff`、`dipper_ois_liteon.prog`、`dipper_ois_liteon.coeff` 四个文件作为 built-in firmware 编入 Image。目标系统不再需要手动复制到 `/lib/firmware/`，驱动 `request_firmware()` 会优先命中内核内嵌固件，`enable=1` 即可完成上电/下载/开启。
+- 固件二进制不提交到仓库；CI 按固定提交 `TheMuppets/proprietary_vendor_xiaomi_dipper@4dcf7f2b` 下载并校验 SHA-256 后再编译，仓库保持仅代码与补丁。
+- `check_image.py` 增加断言：`CONFIG_FW_LOADER=y`、`CONFIG_EXTRA_FIRMWARE` 包含四个固件名、Image 二进制内存在四个固件名。
+- 发布侧再生成单包 AnyKernel3：`Mi8-7.4.0-MI8-7400-r18-AnyKernel3.zip`，内含 `Image.gz-dtb`（默认 Goodix DTB）与 `Image.gz-dtb-fpc`（FPC1020 DTB）。安装脚本在 recovery 中检查 `/vendor/lib64/hw/fingerprint*`、`/system/vendor/lib64/hw/fingerprint*` 自动识别指纹 HAL 并选择对应 DTB；识别不到时默认 Goodix，FPC 机型可在 `/sdcard/fpc_dtb` 放一个空文件强制使用 FPC DTB。
+- 至此 `Image` 已含 r17 的 BU63164 驱动 + OIS 固件，单包 AnyKernel3 再合入两套 DTB，一次刷入即可全部到位。
+
 ## 补全主摄 OIS：ROHM BU63164（r17，2026-12-26）
 
 - 主摄 OIS 控制器确认为 ROHM **BU63164**（CCI master0，7-bit 地址 `0x0e`；不是自动对焦 VCM，VCM 仍是 AK7372）。新增主线 I2C 驱动 `drivers/media/i2c/bu63164.c`（`CONFIG_VIDEO_BU63164=y`，`select V4L2_CCI_I2C`），通过 `devm_cci_regmap_init_i2c()` 走 CCI 总线。
