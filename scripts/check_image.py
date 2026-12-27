@@ -69,7 +69,8 @@ REQUIRED_CONFIGS = [
     # Android Binder（7.4 主线已移除 C 实现，由仓库 overlay 回补，必须确认编译进 Image）
     "ANDROID_BINDER_IPC", "ANDROID_BINDERFS",
     # 杂项
-    "PSTORE", "PSTORE_RAM", "IKCONFIG", "IKCONFIG_PROC",
+    "PSTORE", "PSTORE_RAM", "PSTORE_CONSOLE", "PSTORE_PMSG",
+    "IKCONFIG", "IKCONFIG_PROC",
 ]
 
 # Image 二进制里必须能直接找到的驱动 compatible 字符串。

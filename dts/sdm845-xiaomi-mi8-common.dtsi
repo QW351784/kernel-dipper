@@ -207,18 +207,22 @@
 			reg = <0 0x88f00000 0 0x200000>;
 		};
 
-		// ramoops: ramoops@b0000000 {
-		// 	compatible = "ramoops";
-		// 	// REVIEW(Krey): The '0x400000' is wrong, i don't know how to figure it out
-		// 	reg = <0 b0000000 0 0x400000>;
-		// 	record-size = <0x40000>;
-		// 	console-size = <0x40000>;
-		// 	ftrace-size = <0x40000>;
-		// 	// REVIEW(Krey): 0x200000 also likely wrong
-		// 	pmsg-size = <0x200000>;
-		// // REVIEW(Krey): No idea how to determine the `16` here
-		// 	ecc-size = <16>;
-		// };
+		/*
+		 * PSTORE/ramoops：与官方 sdm845-xiaomi-common.dtsi 的
+		 * ramoops@b0000000 一致（4MB，record/console/ftrace 各 256KB、
+		 * pmsg 2MB，ecc-size=0 关闭 ECC 以保留完整可用空间）。
+		 * 内核 CONFIG_PSTORE_RAM/CONSOLE/PMSG 已启用，重启后可在
+		 * /sys/fs/pstore/ 读取上次启动的 console 与 panic 日志。
+		 */
+		ramoops: ramoops@b0000000 {
+			compatible = "ramoops";
+			reg = <0 0xb0000000 0 0x400000>;
+			record-size = <0x40000>;
+			console-size = <0x40000>;
+			ftrace-size = <0x40000>;
+			pmsg-size = <0x200000>;
+			ecc-size = <0>;
+		};
 	};
 
 	vph_pwr: vph-pwr-regulator {
@@ -1624,33 +1628,22 @@
 	};
 };
 
-// REVIEW(Krey): Taken from beryllium, unsure if it's correct
 &pmi8998_lpg {
 	status = "okay";
 
 	/*
-	 * Mi 8 notification LED is a three-channel RGB LED on PMI8998 LPG
-	 * channels 3/4/5.  Vendor labels these red/green/blue and Android's
-	 * lights HAL addresses them as /sys/class/leds/{red,green,blue}.
+	 * Mi 8 只有一颗白色通知灯，接在 PMI8998 LPG 通道 5：
+	 * 官方 sdm845-xiaomi-common.dtsi 只启用 &red_led（其 pwms 指向
+	 * pmi8998_pwm_5），并把 linux,name 改成 "white"，同时禁用
+	 * green_led/blue_led。因此不要按 OnePlus 的 RGB 定义把 3/4/5
+	 * 当作红/绿/蓝三色灯。
+	 *
+	 * 不写 label，由 color+function 自动派生 /sys/class/leds/white:status；
+	 * 后摄闪光灯的 label 已占用 "white"，避免重名被改写成 white_1。
 	 */
-	led@3 {
-		reg = <3>;
-		label = "red";
-		color = <LED_COLOR_ID_RED>;
-		function = LED_FUNCTION_STATUS;
-	};
-
-	led@4 {
-		reg = <4>;
-		label = "green";
-		color = <LED_COLOR_ID_GREEN>;
-		function = LED_FUNCTION_STATUS;
-	};
-
 	led@5 {
 		reg = <5>;
-		label = "blue";
-		color = <LED_COLOR_ID_BLUE>;
+		color = <LED_COLOR_ID_WHITE>;
 		function = LED_FUNCTION_STATUS;
 	};
 };
@@ -2355,39 +2348,26 @@
 	vdda-pll-supply = <&vdda_usb1_ss_core>;
 };
 
+/*
+ * Mi 8 只有一个 Type-C 口，接在 primary USB_1 (a600000)；下游
+ * sdm845-xiaomi-common.dtsi 也明确把 secondary &usb1 设为 disabled。
+ * 不要沿用 mainline MTP 模板启用没有对外引出的 USB_2 及其两路 PHY，
+ * 避免无意义的控制器/PHY 上电与角色切换。
+ */
 &usb_2 {
-	status = "okay";
+	status = "disabled";
 };
 
-// REVIEW(Krey): Taken from 5.12.8 port
 &usb_2_dwc3 {
-	/*
-	 * Though the USB block on SDM845 can support host, there's no vbus
-	 * signal for this port on MTP. Thus (unless you have a non-compliant
-	 * hub that works without vbus) the only sensible thing is to force
-	 * peripheral mode.
-	 */
-	dr_mode = "peripheral";
+	status = "disabled";
 };
 
-// REVIEW(Krey): Taken from 5.12.8 port
 &usb_2_hsphy {
-	status = "okay";
-
-	vdd-supply = <&vdda_usb2_ss_core>;
-	vdda-pll-supply = <&vdda_qusb_hs0_1p8>;
-	vdda-phy-dpdm-supply = <&vdda_qusb_hs0_3p1>;
-
-	qcom,imp-res-offset-value = <8>;
-	qcom,hstx-trim-value = <QUSB2_V2_HSTX_TRIM_22_8_MA>;
+	status = "disabled";
 };
 
-// REVIEW(Krey): Taken from 5.12.8 port
 &usb_2_qmpphy {
-	status = "okay";
-
-	vdda-phy-supply = <&vdda_usb2_ss_1p2>;
-	vdda-pll-supply = <&vdda_usb2_ss_core>;
+	status = "disabled";
 };
 
 &venus {

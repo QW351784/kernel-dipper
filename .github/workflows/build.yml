@@ -438,6 +438,8 @@ jobs:
             --enable VIDEO_QCOM_VENUS \
             --enable VIDEOBUF2_DMA_CONTIG \
             --enable PSTORE_RAM \
+            --enable PSTORE_CONSOLE \
+            --enable PSTORE_PMSG \
             --set-str LOCALVERSION "-MI8-7400"
           make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- olddefconfig
           echo "=== 关键配置确认 ==="

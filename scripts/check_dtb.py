@@ -441,7 +441,48 @@ def main():
     tas = ck.find_compat("ti,tas2557")
     ck.ok(tas is not None, "TAS2557 外放节点存在",
           tas["path"] if tas else "未找到")
-    ck.ok(ck.find_compat("qcom,pmi8998-lpg") is not None, "LPG 通知灯节点存在")
+    lpg = ck.find_compat("qcom,pmi8998-lpg")
+    ck.ok(lpg is not None, "LPG 通知灯节点存在",
+          lpg["path"] if lpg else "未找到")
+    if lpg:
+        ck.ok(status(lpg) == "okay", "LPG 通知灯 status=okay", status(lpg))
+        prefix = lpg["path"] + "/"
+        leds = [n for n in nodes
+                if n["path"].startswith(prefix) and
+                n["path"].count("/") == lpg["path"].count("/") + 1]
+        ck.ok(len(leds) == 1,
+              "LPG 只启用一个通知灯通道节点（不要建 3/4/5 三色 RGB）",
+              str([n["path"].rsplit("/", 1)[-1] for n in leds]))
+        led = next((n for n in leds
+                    if n["path"].endswith("/led@5")), None)
+        ck.ok(led is not None, "白色通知灯使用 LPG 通道 5（官方 red_led -> pwm_5）",
+              led["path"] if led else "未找到")
+        if led:
+            ck.ok(u32s(led, "reg") == [5], "LPG led@5 reg=5",
+                  str(u32s(led, "reg")))
+            ck.ok(u32s(led, "color") == [0],
+                  "LPG led@5 color=LED_COLOR_ID_WHITE(0)",
+                  str(u32s(led, "color")))
+            ck.ok(sval(led, "function") == "status",
+                  "LPG led@5 function=status", str(sval(led, "function")))
+            ck.ok(sval(led, "label") is None,
+                  "LPG led@5 不写 label，自动派生 white:status（避免与 flash 的 white 冲突）",
+                  str(sval(led, "label")))
+        ck.ok(ck.find_path(prefix + "led@3") is None and
+              ck.find_path(prefix + "led@4") is None,
+              "不存在误加的 LPG led@3/led@4 节点",
+              "led@3/led@4")
+    ramoops = ck.expect_node("ramoops pstore", compat="ramoops")
+    if ramoops:
+        ck.expect_value(u32s(ramoops, "reg") == [0, 0xb0000000, 0, 0x400000],
+                        "ramoops reg=0xb0000000 size=4MB",
+                        str(u32s(ramoops, "reg")))
+        for prop, want in [("record-size", 0x40000), ("console-size", 0x40000),
+                           ("ftrace-size", 0x40000), ("pmsg-size", 0x200000),
+                           ("ecc-size", 0)]:
+            ck.expect_value(u32s(ramoops, prop) == [want],
+                            f"ramoops {prop}={want:#x}",
+                            str(u32s(ramoops, prop)))
     ck.ok(ck.find_compat("qcom,pmi8998-flash-led") is not None, "PMI8998 flash LED 节点存在")
     ck.ok(ck.find_compat("qcom,pmi8998-fg") is not None, "PMI8998 电量计节点存在")
     ipa = ck.find_path("/ipa@1e40000")
@@ -490,6 +531,10 @@ def main():
                         str(slist(dwc3, "phy-names")))
     else:
         ck.ok(False, "usb dwc3 节点存在", "未找到")
+    usb2 = ck.find_path("/usb@a800000")
+    ck.ok(usb2 is not None and status(usb2) == "disabled",
+          "次级 USB 控制器 usb@a800000 disabled（Mi8 仅单 Type-C 口）",
+          f"{usb2['path']} status={status(usb2)}" if usb2 else "未找到")
 
     # 9. 快充：i2c10 上的两颗 SMB1355/SMB1354 并联充电芯片
     i2c10 = ck.find_path("/i2c@a88000")

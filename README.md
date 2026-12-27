@@ -9,6 +9,13 @@ Xiaomi Mi8 (dipper / SDM845) 的 mainline 7.4 编译仓库。
 
 构建方式：GitHub Actions（`ubuntu-24.04` runner）。产物为 `sdm845-xiaomi-mi8-dipper.dtb`。
 
+## 恢复 ramoops、修正单色白色通知灯并禁用无引出的次级 USB（r31，2026-12-27）
+
+- 恢复 `reserved-memory/ramoops@b0000000`（4MB，`record/console/ftrace` 各 256KB、`pmsg` 2MB、`ecc-size=0`），与官方 `sdm845-xiaomi-common.dtsi` 一致；CI 配置新增 `CONFIG_PSTORE_CONSOLE=y`、`CONFIG_PSTORE_PMSG=y`（配合已有 `PSTORE`/`PSTORE_RAM`），重启后可从 `/sys/fs/pstore/` 读取上次启动的 console 日志与用户态 pmsg。`check_image.py` required config 由 125 增至 127，`check_dtb.py` 新增 ramoops 地址/大小断言；新增 1 个 DTB 节点。
+- 修正通知灯硬件描述：Mi 8 只有一颗白色通知灯，官方 `red_led` 通过 `pmi8998_pwm_5` 驱动（即 LPG 通道 5），并把 `linux,name` 改为 `white`，同时禁用 `green_led`/`blue_led`。删除误加的 LPG `led@3`（红）、`led@4`（绿）节点，只保留 `led@5`（`color=WHITE`、`function=STATUS`），不写 `label` 以自动生成 `/sys/class/leds/white:status`，避免与后摄闪光灯的 `label="white"` 冲突；`check_dtb.py` 增加“仅一个通道、通道 5、白色、无 label、无 led@3/4”断言，减少 2 个 DTB 节点。
+- 按下游 `sdm845-xiaomi-common.dtsi` 明确禁用 secondary `usb_1` 的对应控制器：把 `&usb_2`、`&usb_2_dwc3`、`&usb_2_hsphy`、`&usb_2_qmpphy` 改为 `disabled`，去掉 mainline MTP 模板遗留的 peripheral 配置（Mi 8 只有一个接在 primary USB_1 的 Type-C 口）；`check_dtb.py` 增加 `usb@a800000 status=disabled` 断言。
+- 本版 `check_image.py` 校验 127 configs / 54 compatible，DTB 节点数由 1059 变为 1058（ramoops +1，误加 LED -2）；Goodix/FPC 两套 DTB 均执行同一组断言。仍未接入的 `ext_5v_boost`（缺少主线 VBUS 消费者链路，贸然常开会反灌 5V）、`pmi8998_pwm_1`（当前 LM3644 走 I2C 直接控制，不需要 simulative PWM）保留为已知非必需项。
+
 ## 为开机即上电的主摄 1.8V 稳压器补自身 pinctrl，并审计启动即上电稳压器（r30，2026-12-27）
 
 - 审计全部 `regulator-fixed` 发现：4 个带 GPIO 且 `regulator-boot-on`/`regulator-always-on` 的固定稳压器中，只有 `cam0_vana_1p8`（TLMM12，主摄 VANA 1.8V，常开）没有在自身节点绑定 `pinctrl-0`，依赖 IMX363 节点的 `cam_pwr_default`；但该稳压器在 regulator 框架 probe 时就会拉高 GPIO12，早于 IMX363 绑定，存在 GPIO 尚未复用为 GPIO 就使能的风险。
