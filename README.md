@@ -9,6 +9,16 @@ Xiaomi Mi8 (dipper / SDM845) 的 mainline 7.4 编译仓库。
 
 构建方式：GitHub Actions（`ubuntu-24.04` runner）。产物为 `sdm845-xiaomi-mi8-dipper.dtb`。
 
+## 补齐 Android 内存压缩、防火墙/VPN 与 OTG 外设内建配置（r35，2026-12-27）
+
+- 继续审计 r34 内嵌 `.config` 发现：ZRAM/PSI、nftables/iptables、IPsec/XFRM 未启用；大量 USB OTG 外设和文件系统驱动仍是 `=m`，而 CI 只产出 `Image`，等价于缺失。r35 一次性改为内建并写成 `check_image.py` 强制断言（147→307 项）：
+  - 内存/压力/加密：`ZRAM=y`（LZ4/LZO/ZSTD 后端、写回、多流）、`ZSMALLOC=y`、`PSI=y`、`CRYPTO_ZSTD/LZ4/LZO/DEFLATE=y`、`CRYPTO_AES_ARM64_NEON_BLK/BS=y`；`PM_WAKELOCKS=y`、`UCLAMP_TASK(_GROUP)=y`、`CPU_IDLE_GOV_TEO=y`。
+  - Android 防火墙/NAT：`NETFILTER_XTABLES_LEGACY=y`、`NF_CONNTRACK/NF_NAT=y`、`NF_TABLES` 及 inet/ipv4/ipv6/arp/netdev/bridge 家族、`NFT_CT/NAT/MASQ/REDIR/REJECT/LOG/LIMIT/CONNLIMIT/COMPAT/HASH/FIB_*`；`IP_NF_IPTABLES(_LEGACY)`、filter/mangle/nat/raw/security、`IP6_NF_*`、arptables 与常用 xt 匹配/目标全部内建。
+  - VPN/IPsec 与 QoS：`XFRM_USER/INTERFACE`、`NET_KEY`、`INET_ESP/AH/IPCOMP`、`INET6_ESP/AH/IPCOMP`；`BRIDGE/BRIDGE_NETFILTER/VETH`、HTB/FQ/FQ_CODEL/PRIO/SFQ/TBF/RED/INGRESS、U32/FW/BASIC/FLOWER、GACT/MIRRED。
+  - OTG 主机/外设：USB ACM/串口（CP210x/FTDI/OPTION/WWAN）、USB USBNET + CDC ECM/NCM/RNDIS/AX8817x/AX88179/SMSC95xx/DM9601/RTL8152/RTL8153、UAS、g_mass_storage、USB 音频/UVC/多点触控；gadget 增补 HID/UAC2；外部存储增补 exFAT/NTFS3(ACL)/ISO9660/UDF/SquashFS-ZSTD。
+- `drivers/iio/light/tmd2725.c` 增加系统休眠 suspend/resume（休眠关传感器使能、唤醒恢复 `PON|AEN|PEN`）并在 probe 绑定 `i2c_set_clientdata`，补齐 AP 直连光感/距离传感器的电源管理。
+- `scripts/collect-dipper-diag.sh` 增加 zram/PSI/swaps、iptables/nftables/xfrm、USB 设备/UDC/gadget 枚举采集；`docs/android-userspace.md` 增补 r35 配置表与检查方法。本版不新增 DTB 节点（仍 1060）和 compatible 字符串（仍 54）。
+
 ## 补齐 Android 用户态内建配置：dm-verity/dm-crypt、F2FS、文件加密、overlayfs、SELinux、EROFS 压缩（r34，2026-12-27）
 
 - 审计发现 CI 虽写了 `--enable DM_VERITY`，但 `CONFIG_BLK_DEV_DM=m` 会把 `DM_VERITY` 限制成 `=m`，而构建只产出 `Image`、不打包模块，实际 dm-verity 没有编入内核；同时 `DM_CRYPT`、`F2FS_FS`、`FS_ENCRYPTION`、`OVERLAY_FS`、`SECURITY_SELINUX` 均缺失或为模块。r34 全部改为内建：

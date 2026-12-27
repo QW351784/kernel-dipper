@@ -20,6 +20,7 @@
 #include <linux/i2c.h>
 #include <linux/minmax.h>
 #include <linux/module.h>
+#include <linux/pm.h>
 #include <linux/property.h>
 #include <linux/regmap.h>
 #include <linux/sysfs.h>
@@ -260,6 +261,28 @@ static int tmd2725_chip_init(struct tmd2725_data *data)
 	return 0;
 }
 
+static int tmd2725_suspend(struct device *dev)
+{
+	struct i2c_client *client = to_i2c_client(dev);
+	struct iio_dev *indio_dev = i2c_get_clientdata(client);
+	struct tmd2725_data *data = iio_priv(indio_dev);
+
+	return regmap_write(data->regmap, TMD2725_REG_ENABLE, 0);
+}
+
+static int tmd2725_resume(struct device *dev)
+{
+	struct i2c_client *client = to_i2c_client(dev);
+	struct iio_dev *indio_dev = i2c_get_clientdata(client);
+	struct tmd2725_data *data = iio_priv(indio_dev);
+
+	return regmap_write(data->regmap, TMD2725_REG_ENABLE,
+			    TMD2725_ENABLE_VALUE);
+}
+
+static DEFINE_SIMPLE_DEV_PM_OPS(tmd2725_pm_ops,
+				tmd2725_suspend, tmd2725_resume);
+
 static int tmd2725_probe(struct i2c_client *client)
 {
 	struct device *dev = &client->dev;
@@ -300,6 +323,8 @@ static int tmd2725_probe(struct i2c_client *client)
 	indio_dev->channels = tmd2725_channels;
 	indio_dev->num_channels = ARRAY_SIZE(tmd2725_channels);
 
+	i2c_set_clientdata(client, indio_dev);
+
 	return devm_iio_device_register(dev, indio_dev);
 }
 
@@ -319,6 +344,7 @@ static struct i2c_driver tmd2725_driver = {
 	.driver = {
 		.name = TMD2725_DRIVER_NAME,
 		.of_match_table = tmd2725_of_match,
+		.pm = pm_sleep_ptr(&tmd2725_pm_ops),
 	},
 	.probe = tmd2725_probe,
 	.id_table = tmd2725_id,

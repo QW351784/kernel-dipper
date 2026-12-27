@@ -29,7 +29,7 @@ done
 echo
 echo "===== dmesg (filtered) ====="
 dmesg 2>/dev/null | grep -Ei \
-	'dipper|eeprom|nvmem|camss|cci|imx363|s5k3|ov7251|bu63164|bu64753|ak7372|tas2557|wcd9340|tmd2725|ak09918|bmp2|icm20690|inv-mpu|thermal|pm8998|pmi8998|smb1355|ath10k|wcn3990|bluetooth|qcom-q6v5|remoteproc|modem|rmtfs|qrtr|ipa|dwc3|typec|ucsi|ucsi-pmic|usb|ufs|drm|panel|stmfts|fpc1020|goodix|nxp-nci|bcm4775|gps|adreno|msm|spmi|adc' \
+	'dipper|eeprom|nvmem|camss|cci|imx363|s5k3|ov7251|bu63164|bu64753|ak7372|tas2557|wcd9340|tmd2725|ak09918|bmp2|icm20690|inv-mpu|thermal|pm8998|pmi8998|smb1355|ath10k|wcn3990|bluetooth|qcom-q6v5|remoteproc|modem|rmtfs|qrtr|ipa|dwc3|typec|ucsi|ucsi-pmic|usb|ufs|drm|panel|stmfts|fpc1020|goodix|nxp-nci|bcm4775|gps|adreno|msm|spmi|adc|zram|nf_tables|xtables|xfrm|ipsec' \
 	2>/dev/null || true
 
 echo
@@ -135,6 +135,33 @@ ls -l /dev/block/mapper /dev/block/by-name 2>/dev/null || true
 dmesg 2>/dev/null | grep -Ei 'dm-verity|dm-crypt|f2fs|overlay|selinux|avc' | tail -n 80 || true
 
 echo
+echo "===== Android memory / pressure / zram ====="
+for f in /proc/pressure/cpu /proc/pressure/memory /proc/pressure/io; do
+	[ -r "$f" ] && { echo "--- $f ---"; cat "$f" 2>/dev/null; }
+done
+cat /proc/swaps 2>/dev/null || true
+for z in /sys/block/zram*; do
+	[ -d "$z" ] || continue
+	echo "--- $z ---"
+	for f in disksize comp_algorithm mm_stat stat; do
+		[ -r "$z/$f" ] && echo "$f: $(cat "$z/$f" 2>/dev/null)"
+	done
+done
+command -v zramctl >/dev/null 2>&1 && zramctl 2>/dev/null || true
+
+echo
+echo "===== Android firewall / VPN / netns ====="
+cat /proc/net/ip_tables_names /proc/net/ip6_tables_names /proc/net/arp_tables_names 2>/dev/null || true
+cat /proc/net/xfrm_stat 2>/dev/null | head -n 40 || true
+command -v nft >/dev/null 2>&1 && nft list ruleset 2>/dev/null | head -n 80 || true
+command -v ip >/dev/null 2>&1 && {
+	ip -br link 2>/dev/null || true
+	ip -br addr 2>/dev/null || true
+	ip route 2>/dev/null || true
+}
+dmesg 2>/dev/null | grep -Ei 'zram|zsmalloc|psi|nf_tables|xtables|xfrm|ipsec' | tail -n 60 || true
+
+echo
 echo "===== pstore / ramoops ====="
 ls -l /sys/fs/pstore 2>/dev/null || true
 for f in /sys/fs/pstore/*; do
@@ -161,6 +188,15 @@ for u in /sys/class/usb_role/*; do
 	[ -d "$u" ] || continue
 	echo "$(basename "$u"): role=$(cat "$u/role" 2>/dev/null)"
 done
+for d in /sys/class/udc/*; do
+	[ -d "$d" ] || continue
+	echo "udc $(basename "$d"): state=$(cat "$d/state" 2>/dev/null) current_speed=$(cat "$d/current_speed" 2>/dev/null)"
+done
+for d in /sys/bus/usb/devices/*; do
+	[ -r "$d/idVendor" ] || continue
+	echo "usb $(basename "$d"): $(cat "$d/idVendor" 2>/dev/null):$(cat "$d/idProduct" 2>/dev/null) product=$(cat "$d/product" 2>/dev/null) speed=$(cat "$d/speed" 2>/dev/null)"
+done
+ls -l /sys/kernel/config/usb_gadget 2>/dev/null || true
 
 echo
 echo "===== audio ====="

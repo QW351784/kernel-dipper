@@ -1,4 +1,4 @@
-# Android 用户态所需内核配置（r34）
+# Android 用户态所需内核配置（r34/r35）
 
 Mi 8 的 AnyKernel3 包替换 boot 内核但保留原 Android ramdisk/系统分区，因此内核除驱动外还必须内建 Android 用户态依赖。r34 审计发现此前虽然 CI 里写了 `--enable DM_VERITY`，但 `BLK_DEV_DM` 仍是 `=m`，Kconfig 会把 `DM_VERITY` 限制成 `=m`，而构建只产出 `Image` 不打包模块，导致 dm-verity 实际没有编进内核；同时 F2FS、dm-crypt、overlayfs、SELinux、ext4/f2fs 文件加密均缺失或为模块。r34 已全部改为内建并加入 `check_image.py` 强制断言。
 
@@ -12,6 +12,31 @@ Mi 8 的 AnyKernel3 包替换 boot 内核但保留原 Android ramdisk/系统分�
 | OverlayFS | `OVERLAY_FS=y` | Android system/vendor/product 动态分区叠加挂载 |
 | SELinux | `SECURITY_NETWORK=y`、`SECURITY_SELINUX=y`、`SECURITY_SELINUX_BOOTPARAM=y`、`SECURITY_SELINUX_DEVELOP=y`、`CONFIG_LSM` 含 `selinux` | Android SELinux 策略加载与 enforcing/permissive 切换 |
 | EROFS | `EROFS_FS=y`、`EROFS_FS_ZIP=y`、`EROFS_FS_ZIP_LZMA=y`、`EROFS_FS_ZIP_ZSTD=y`、`EROFS_FS_ZIP_DEFLATE=y` | Android 只读系统分区 EROFS 及常见压缩算法 |
+
+## r35 新增：内存压缩、网络防火墙/VPN 与 OTG 外设
+
+r35 继续审计 Android 用户态依赖，发现大量驱动仍是 `=m`（当前 CI 只编 `Image`，不打包模块，等价于缺失），且 ZRAM/PSI/nftables/iptables/IPsec 完全未启用。现已一次性全部改为内建并加入 `check_image.py` 断言（147→307 项）：
+
+| 类别 | 配置 | 用途 |
+|---|---|---|
+| 内存压缩 | `ZRAM=y`、`ZSMALLOC=y`、`ZRAM_BACKEND_LZ4/LZO/ZSTD=y`、`ZRAM_DEF_COMP_LZ4=y`、`ZRAM_WRITEBACK=y`、`ZRAM_MULTI_COMP=y`、`PSI=y` | Android lmkd/zram swap、内存压力 `/proc/pressure` 统计 |
+| 防火墙（nftables） | `NF_TABLES=y`、`NF_TABLES_INET/IPV4/IPV6/ARP/NETDEV/BRIDGE=y`、`NFT_CT/NAT/MASQ/REDIR/REJECT/LOG/LIMIT/CONNLIMIT/COMPAT/HASH/FIB_*` | Android netd nftables 规则、NAT/端口转发/连接跟踪 |
+| 防火墙（iptables 兼容） | `NETFILTER_XTABLES_LEGACY=y`、`IP_NF_IPTABLES(_LEGACY)=y`、`IP_NF_FILTER/MANGLE/NAT/RAW/SECURITY=y`、`IP6_NF_*` 对应项、`IP_NF_ARPTABLES/ARPFILTER/ARP_MANGLE=y`，以及 xt MARK/owner/comment/multiport/addrtype/conntrack/state/tcp mss/idletimer/masquerade/redirect 等 | 旧版 iptables/ip6tables/arptables 规则与透明代理、空闲连接跟踪 |
+| VPN/IPsec | `XFRM_USER=y`、`XFRM_INTERFACE=y`、`NET_KEY=y`、`INET_AH/ESP/IPCOMP=y`、`INET6_AH/ESP/IPCOMP=y` | Android VPN (IKEv2/IPsec) 与 xfrm 虚拟接口 |
+| 桥接/QoS | `BRIDGE=y`、`BRIDGE_NETFILTER=y`、`VETH=y`、`NET_SCH_HTB/FQ/FQ_CODEL/PRIO/SFQ/TBF/RED/INGRESS=y`、`NET_CLS_U32/FW/BASIC/FLOWER=y`、`NET_ACT_GACT/MIRRED=y` | 热点 tethering 桥、VPN 虚拟网卡、流量整形与重定向 |
+| 电源/调度 | `PM_WAKELOCKS=y`、`UCLAMP_TASK=y`、`UCLAMP_TASK_GROUP=y`、`CPU_IDLE_GOV_TEO=y` | Android `/sys/power/wake_lock` 兼容接口、schedutil uclamp、TEO 空闲调度 |
+| 加密加速 | `CRYPTO_ZSTD=y`、`CRYPTO_LZ4/LZO/DEFLATE=y`、`CRYPTO_AES_ARM64_NEON_BLK=y`、`CRYPTO_AES_ARM64_BS=y` | ZRAM/EROFS/F2FS 压缩与 dm-crypt/fscrypt AES-XTS 硬件加速 |
+| OTG 主机/外设 | `USB_ACM=y`、`USB_SERIAL` 及 CP210x/FTDI/OPTION/WWAN、`USB_USBNET` + CDC ECM/NCM/RNDIS/AX8817x/AX88179/SMSC95xx/DM9601/RTL8152/RTL8153、`USB_UAS=y`、`USB_MASS_STORAGE=y`、`SND_USB_AUDIO=y`、`USB_VIDEO_CLASS=y`、`HID_MULTITOUCH=y`、`USB_CONFIGFS_F_HID/UAC2=y` | Type-C OTG 接 U 盘/键鼠/网卡/声卡/摄像头/串口，以及 USB gadget HID/UAC2 |
+| 外部存储文件系统 | `EXFAT_FS=y`、`NTFS3_FS=y`、`NTFS3_FS_POSIX_ACL=y`、`ISO9660_FS=y`、`UDF_FS=y`、`SQUASHFS_ZSTD=y` | OTG U 盘/SD 读卡器常见文件系统 |
+
+另外 `drivers/iio/light/tmd2725.c` 增加 `system_sleep` suspend/resume：休眠时关闭 ALS/PS 使能，唤醒时恢复 `PON|AEN|PEN`，避免休眠期间传感器持续采样。
+
+## 实机检查（r35 增补）
+
+- `/proc/pressure/cpu|memory|io` 是否存在并持续更新；`/proc/swaps` 与 `/sys/block/zram0/{disksize,comp_algorithm,mm_stat}`。
+- `/proc/net/ip_tables_names`、`ip6_tables_names`、`arp_tables_names` 与 `nft list ruleset` 是否可用；`/proc/net/xfrm_stat` 是否可读。
+- 插 OTG U 盘/键鼠/网卡后，`/sys/bus/usb/devices/*`、`/sys/class/udc/*/state`、`dmesg | grep -E 'usb|uas|exfat|ntfs'` 是否有枚举记录。
+- `scripts/collect-dipper-diag.sh` 已自动采集以上内容。
 
 ## 关键注意点
 
