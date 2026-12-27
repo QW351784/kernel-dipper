@@ -250,9 +250,9 @@
 
 	/*
 	 * 显示 VCI 供电：官方 dipper-p0.dtsi 用 disp_vci_vreg（TLMM35，
-	 * enable-active-high，regulator-boot-on）。主线面板驱动只请求
-	 * vddio/vddpos/vddneg，没有 vci 消费者，因此这里显式 always-on，
-	 * 避免 regulator late cleanup 或后续重配把面板 VCI 断掉。
+	 * enable-active-high，regulator-boot-on）。r36 起 EA8074 面板驱动
+	 * 把 vci 作为第一个 regulator 消费者，在 prepare/unprepare 中与
+	 * vddio/vddpos/vddneg 一起使能/关闭，不再需要 always-on。
 	 */
 	disp_vci_vreg: disp-vci-regulator {
 		compatible = "regulator-fixed";
@@ -260,7 +260,6 @@
 		startup-delay-us = <4000>;
 		enable-active-high;
 		regulator-boot-on;
-		regulator-always-on;
 		gpio = <&tlmm 35 GPIO_ACTIVE_HIGH>;
 		vin-supply = <&vph_pwr>;
 		pinctrl-names = "default";
@@ -1251,6 +1250,7 @@
 
 	display_panel: panel@0 {
 		reg = <0>;
+		vci-supply = <&disp_vci_vreg>;
 		vddio-supply = <&vreg_l14a_1p88>;
 		vddpos-supply = <&lab>;
 		vddneg-supply = <&ibb>;

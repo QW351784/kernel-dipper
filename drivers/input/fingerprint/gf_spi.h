@@ -9,6 +9,8 @@
 #include <linux/types.h>
 #include <linux/gpio/consumer.h>
 #include <linux/notifier.h>
+
+struct regulator;
 /**********************************************************/
 enum FP_MODE{
 	GF_IMAGE_MODE = 0,
@@ -130,6 +132,7 @@ struct gf_dev {
 	struct gpio_desc *irq_gpio;
 	struct gpio_desc *reset_gpio;
 	struct gpio_desc *pwr_gpio;
+	struct regulator *vdd;
 	int irq;
 	int irq_enabled;
 	int clk_enabled;

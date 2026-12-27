@@ -48,6 +48,17 @@ int gf_parse_dts(struct gf_dev *gf_dev)
 		pr_info("IRQ GPIO is invalid.\n");
 		return PTR_ERR(gf_dev->irq_gpio);
 	}
+
+	/* optional main supply (Mi 8 DT: vdd-supply = <&fp_vdd_vreg>) */
+	gf_dev->vdd = devm_regulator_get_optional(dev, "vdd");
+	if (IS_ERR(gf_dev->vdd)) {
+		if (PTR_ERR(gf_dev->vdd) != -ENODEV) {
+			pr_info("VDD regulator is invalid: %ld\n",
+				PTR_ERR(gf_dev->vdd));
+			return PTR_ERR(gf_dev->vdd);
+		}
+		gf_dev->vdd = NULL;
+	}
 	return 0;
 }
 
@@ -59,6 +70,15 @@ void gf_cleanup(struct gf_dev *gf_dev)
 
 int gf_power_on(struct gf_dev *gf_dev)
 {
+	int ret;
+
+	if (gf_dev->vdd) {
+		ret = regulator_enable(gf_dev->vdd);
+		if (ret) {
+			pr_err("failed to enable vdd: %d\n", ret);
+			return ret;
+		}
+	}
 #ifdef GF_PW_CTL
 	if (gf_dev->pwr_gpio)
 		gpiod_set_value(gf_dev->pwr_gpio, 1);
@@ -74,6 +94,12 @@ int gf_power_off(struct gf_dev *gf_dev)
 	if (gf_dev->pwr_gpio)
 		gpiod_set_value(gf_dev->pwr_gpio, 0);
 #endif
+	if (gf_dev->vdd) {
+		int ret = regulator_disable(gf_dev->vdd);
+
+		if (ret)
+			pr_err("failed to disable vdd: %d\n", ret);
+	}
 	pr_info("---- power off ----\n");
 	return 0;
 }

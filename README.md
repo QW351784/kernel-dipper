@@ -9,6 +9,12 @@ Xiaomi Mi8 (dipper / SDM845) 的 mainline 7.4 编译仓库。
 
 构建方式：GitHub Actions（`ubuntu-24.04` runner）。产物为 `sdm845-xiaomi-mi8-dipper.dtb`。
 
+## 面板驱动接管显示 VCI 供电、Goodix 接入 vdd 稳压器（r36，2026-12-27）
+
+- EA8074 面板驱动此前只请求 `vddio/vddpos/vddneg`，`disp_vci_vreg` 只能靠 `regulator-always-on` 常开；r36 把 `vci` 加入面板驱动 regulator 列表（第一个，`regulator_bulk_enable` 先开 VCI、`unprepare` 逆序关闭），DTS 面板节点补 `vci-supply = <&disp_vci_vreg>`，并移除 `disp_vci_vreg` 的 `regulator-always-on`（保留 `regulator-boot-on` 维持开机显示）。`check_dtb.py` 增加 `display panel vci-supply` 与 `disp-vci-regulator` 非 always-on 断言；不新增 DTB 节点（仍 1060）。
+- Goodix 指纹节点已有 `vdd-supply = <&fp_vdd_vreg>`，但驱动 `gf_power_on/off` 只操作未启用的 `GF_PW_CTL` GPIO，不控制该稳压器。r36 在 `platform.c` 用 `devm_regulator_get_optional(dev, "vdd")` 获取电源，在 `GF_IOC_ENABLE_POWER`/`DISABLE_POWER` 对应路径 `regulator_enable`/`regulator_disable`，失败时打印错误并返回，补齐 Goodix 供电引用与状态跟踪；FPC1020 路径不受影响。
+- 本版不新增内核配置，r35 完成后复用 ccache 增量构建；`check_image.py` 仍 307 configs / 54 compatible，DTB 节点数仍 1060。
+
 ## 补齐 Android 内存压缩、防火墙/VPN 与 OTG 外设内建配置（r35，2026-12-27）
 
 - 继续审计 r34 内嵌 `.config` 发现：ZRAM/PSI、nftables/iptables、IPsec/XFRM 未启用；大量 USB OTG 外设和文件系统驱动仍是 `=m`，而 CI 只产出 `Image`，等价于缺失。r35 一次性改为内建并写成 `check_image.py` 强制断言（147→307 项）：

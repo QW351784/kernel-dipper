@@ -16,12 +16,14 @@
 #include <drm/drm_panel.h>
 
 static const char * const regulator_names[] = {
+	"vci",
 	"vddio",
 	"vddpos",
 	"vddneg",
 };
 
 static const unsigned long regulator_enable_loads[] = {
+	10000,
 	62000,
 	100000,
 	100000

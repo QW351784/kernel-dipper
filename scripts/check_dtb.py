@@ -273,6 +273,7 @@ def main():
                         "display panel pinctrl-names=default",
                         str(slist(panel, "pinctrl-names")))
         ck.expect_prop(panel, "pinctrl-0")
+        ck.expect_prop(panel, "vci-supply")
 
     # 6. NFC：PN553
     n = ck.expect_node("nfc", compat="nxp,nxp-nci-i2c")
@@ -421,6 +422,10 @@ def main():
                 ck.expect_value(slist(n, "pinctrl-names") == ["default"],
                                 f"{node_name} pinctrl-names=default",
                                 str(slist(n, "pinctrl-names")))
+            if node_name == "disp-vci-regulator":
+                ck.expect_value("regulator-always-on" not in n["props"],
+                                "disp-vci-regulator 由面板驱动按需使能（非 always-on）",
+                                "含 regulator-always-on" if "regulator-always-on" in n["props"] else "ok")
     for state_node, want_pins in [
         ("cam-iovdd-default-state/vio", {"gpio75"}),
         ("cam0-vana-default-state", {"gpio12"}),
