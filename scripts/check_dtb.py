@@ -219,6 +219,12 @@ def main():
         ck.ok(hp == [50000], "wcd9340 mbhc-headphone-vthreshold=50000", str(hp))
         ck.ok(len(btn) == 8 and btn[0] == 112000 and btn[1] == 220000 and btn[2] == 437000,
               "wcd9340 mbhc-buttons-vthreshold (8 项)", str(btn))
+        ck.expect_value(slist(n, "pinctrl-names") == ["default"],
+                        "wcd9340 pinctrl-names=default",
+                        str(slist(n, "pinctrl-names")))
+        ck.ok(len(u32s(n, "pinctrl-0")) == 2,
+              "wcd9340 pinctrl-0 同时包含 IRQ(gpio54) 与 reset(gpio64)",
+              str(u32s(n, "pinctrl-0")))
     snd = ck.find_path("/sound")
     routes = slist(snd, "audio-routing") if snd else []
     if snd:
@@ -256,6 +262,17 @@ def main():
           ck.find_path("/ts-reset-suspend-state") is not None,
           "touch pinctrl state 节点存在",
           "ts-active-state / ts-int-suspend-state / ts-reset-suspend-state")
+
+    panel = ck.expect_node("display panel", compat="samsung,ea8074")
+    if panel:
+        ck.ok(status(panel) == "okay", "display panel status=okay", status(panel))
+        prst = u32s(panel, "reset-gpios")
+        ck.ok(len(prst) == 3 and prst[1] == 6,
+              "display panel reset-gpios=TLMM6", str(prst))
+        ck.expect_value(slist(panel, "pinctrl-names") == ["default"],
+                        "display panel pinctrl-names=default",
+                        str(slist(panel, "pinctrl-names")))
+        ck.expect_prop(panel, "pinctrl-0")
 
     # 6. NFC：PN553
     n = ck.expect_node("nfc", compat="nxp,nxp-nci-i2c")
@@ -408,6 +425,10 @@ def main():
         ("cam-act-default-state", {"gpio26", "gpio21", "gpio50"}),
         ("disp-vddio-default-state", {"gpio23"}),
         ("fp-vdd-default-state", {"gpio94"}),
+        ("panel-reset-default-state", {"gpio6"}),
+        ("wcd9340-reset-default-state", {"gpio64"}),
+        ("tas2557-default-state", {"gpio76"}),
+        ("icm20690-default-state", {"gpio118"}),
     ]:
         st = ck.expect_node(state_node, path="/" + state_node)
         if st:
@@ -553,6 +574,10 @@ def main():
         irq = u32s(icm, "interrupts")
         ck.ok(len(irq) >= 2 and irq[0] == 118,
               "ICM20690 interrupts=TLMM118", str(irq))
+        ck.expect_value(slist(icm, "pinctrl-names") == ["default"],
+                        "ICM20690 pinctrl-names=default",
+                        str(slist(icm, "pinctrl-names")))
+        ck.expect_prop(icm, "pinctrl-0")
 
     # 12. 指纹：默认 Goodix；FPC DTB 变体切换为 FPC1020（共享 GPIO79，互斥）
     fp_goodix = ck.find_path("/fingerprint_goodix")
@@ -650,6 +675,10 @@ def main():
               "interrupts-extended" not in tas["props"],
               "TAS2557 不占用 GPIO30（让给 SPI2 ICM20690）",
               f"irq props={[p for p in tas['props'] if 'irq' in p]}")
+        ck.expect_value(slist(tas, "pinctrl-names") == ["default"],
+                        "TAS2557 pinctrl-names=default",
+                        str(slist(tas, "pinctrl-names")))
+        ck.expect_prop(tas, "pinctrl-0")
     atmel = ck.find_compat("atmel,maxtouch")
     ck.ok(atmel is not None and status(atmel) == "disabled",
           "Atmel mXT640U 备用节点存在且默认 disabled（避免与 FTS5 抢 IRQ31）",

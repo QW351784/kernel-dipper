@@ -9,6 +9,13 @@ Xiaomi Mi8 (dipper / SDM845) 的 mainline 7.4 编译仓库。
 
 构建方式：GitHub Actions（`ubuntu-24.04` runner）。产物为 `sdm845-xiaomi-mi8-dipper.dtb`。
 
+## 补齐音频/显示/传感器复位与中断 pinctrl，并修正 IMX363 复位脉冲（r28，2026-12-27）
+
+- 按控制器区分（TLMM 与 PM8998 GPIO）审计全部 GPIO 引用，发现 4 个 TLMM 引脚只被使用却没有任何 pinctrl 状态覆盖：面板复位 GPIO6、WCD9340 复位 GPIO64、TAS2557 外放复位 GPIO76、ICM20690 中断 GPIO118（GPIO150 是 SDM845 专用 `UFS_RESET` 引脚，本身无 mux，不需要 pinctrl）。
+- 新增 4 个 pinctrl 状态：`panel_reset_default`（gpio6）、`wcd9340_reset_default`（gpio64）、`tas2557_default`（gpio76）、`icm20690_default`（gpio118，输入使能），分别绑定到 `display_panel`、`&wcd9340`、`tas2557`、`icm20690@0` 节点；`&wcd9340` 的 `pinctrl-0` 同时保留原有 `wcd_intr_default`（gpio54）并追加复位状态，避免覆盖中断引脚复用。
+- `imx363_power_on()` 增加完整复位脉冲：上电前先把 reset 拉高 1ms，再开 MCLK/供电，最后释放 reset；runtime resume 也会重新走完整复位时序，与 S5K3M3/S5K3T1 对齐。
+- `check_dtb.py` 增加 display panel 节点（`samsung,ea8074`、status、reset GPIO6、pinctrl）、WCD9340 双 phandle pinctrl-0、TAS2557/ICM20690 pinctrl 属性及 4 个新状态节点断言。DTB 节点数由 1051 增至 1055；不新增内核配置符号或 compatible 字符串。
+
 ## 为执行器/OIS/显示/指纹稳压器自身绑定 pinctrl（r27，2026-12-27）
 
 - 延续 r26 的“稳压器自身先设 GPIO 复用”修复，排查全部 TLMM GPIO 固定稳压器后补齐仍依赖消费者节点 pinctrl 的 5 路：主摄/副摄 VCM 供电 `actuator_rear_reg`（TLMM26）、`actuator_rear_aux_reg`（TLMM21）、主摄 OIS 供电 `camera_ois_reg`（TLMM50）、显示/触摸 VDDIO `disp_vddio_vreg`（TLMM23）、指纹供电 `fp_vdd_vreg`（TLMM94）。这些稳压器可能在对应 sensor 绑定前（BU64753/AK7372/BU63164 探测、`regulator-boot-on` 上电）被使能，若 GPIO 复用尚未设成 GPIO，固定稳压器的 `regulator_enable()` 无法真正拉高使能脚；FPC 指纹 DTB 关闭 Goodix 节点时 `fp_default` 也不会被应用。

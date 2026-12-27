@@ -1043,11 +1043,15 @@ static int imx363_power_on(struct device *dev)
 	int ret;
 
 	/*
-	 * Sony EXTCLK 必须在释放 reset 前稳定：先开 MCLK，再上电，最后释放 reset。
-	 * 小米8 (dipper) 的 cam_cc_mclk0 在传感器调用 clk_prepare_enable() 前
-	 * 一直是 gated 的，原顺序（先上电+释放 reset，后开时钟）会导致 sensor
-	 * 不 ACK I2C 地址（读 chip-id 返回 -ENXIO）。
+	 * Sony EXTCLK 必须在释放 reset 前稳定：先拉高 reset 并开 MCLK，再上电，
+	 * 最后释放 reset。小米8 (dipper) 的 cam_cc_mclk0 在传感器调用
+	 * clk_prepare_enable() 前一直是 gated 的，原顺序（先上电+释放 reset，
+	 * 后开时钟）会导致 sensor 不 ACK I2C 地址（读 chip-id 返回 -ENXIO）。
+	 * 上电前主动拉高 reset，确保每次 runtime resume 都有完整复位脉冲。
 	 */
+	gpiod_set_value_cansleep(imx363->reset_gpio, 1);
+	fsleep(1000);
+
 	ret = clk_prepare_enable(imx363->clk);
 	if (ret) {
 		dev_err(dev, "failed to enable clock\n");

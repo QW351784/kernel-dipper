@@ -1205,6 +1205,8 @@
 
 		backlight = <&pmi8998_wled>;
 		reset-gpios = <&tlmm 6 GPIO_ACTIVE_LOW>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&panel_reset_default>;
 
 		status = "disabled";
 
@@ -1269,6 +1271,8 @@
 		ti,cdc-reset-gpios = <&tlmm 76 GPIO_ACTIVE_HIGH>;
 		ti,i2s-bits = <16>;
 		ti,bypass-tmax = <0>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&tas2557_default>;
 
 		status = "okay";
 	};
@@ -2010,6 +2014,30 @@
 	// };
 
 	/* 触摸屏引脚（取自官方 dipper-p0-pinctrl.dtsi / taygoth 真机）：IRQ=gpio31, RESET=gpio32 */
+	/* 显示面板复位：TLMM6（ACTIVE_LOW，驱动负责输出电平） */
+	panel_reset_default: panel-reset-default-state {
+		pins = "gpio6";
+		function = "gpio";
+		drive-strength = <2>;
+		bias-disable;
+	};
+
+	/* WCD9340 复位：TLMM64；gpio54 中断复用仍由 wcd_intr_default 提供 */
+	wcd9340_reset_default: wcd9340-reset-default-state {
+		pins = "gpio64";
+		function = "gpio";
+		drive-strength = <2>;
+		bias-disable;
+	};
+
+	/* TAS2557 外放复位：TLMM76 */
+	tas2557_default: tas2557-default-state {
+		pins = "gpio76";
+		function = "gpio";
+		drive-strength = <2>;
+		bias-disable;
+	};
+
 	/* 显示/触摸 VDDIO 使能：TLMM23 */
 	disp_vddio_default: disp-vddio-default-state {
 		pins = "gpio23";
@@ -2053,6 +2081,15 @@
 		function = "gpio";
 		drive-strength = <2>;
 		bias-disable;
+	};
+
+	/* ICM20690 中断输入：TLMM118 */
+	icm20690_default: icm20690-default-state {
+		pins = "gpio118";
+		function = "gpio";
+		drive-strength = <2>;
+		bias-disable;
+		input-enable;
 	};
 
 	/* 指纹供电使能：TLMM94（FPC 机型不启用 Goodix 节点时也要先设复用） */
@@ -2319,6 +2356,8 @@
 	status = "okay";
 
 	reset-gpios = <&tlmm 64 GPIO_ACTIVE_HIGH>;
+	pinctrl-names = "default";
+	pinctrl-0 = <&wcd_intr_default &wcd9340_reset_default>;
 	vdd-buck-supply = <&vreg_s4a_1p8>;
 	vdd-buck-sido-supply = <&vreg_s4a_1p8>;
 	vdd-tx-supply = <&vreg_s4a_1p8>;
@@ -2936,6 +2975,8 @@
 
 		interrupt-parent = <&tlmm>;
 		interrupts = <118 IRQ_TYPE_EDGE_RISING>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&icm20690_default>;
 	};
 };
 
