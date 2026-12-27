@@ -310,6 +310,8 @@
 		regulator-boot-on;
 		regulator-always-on;
 		vin-supply = <&vph_pwr>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&cam0_vana_default>;
 	};
 
 	cam0_avdd: cam0-avdd-regulator {
@@ -1866,6 +1868,16 @@
 	/* 执行器与主摄 OIS 供电使能：TLMM26 / TLMM21 / TLMM50 */
 	cam_act_default: cam-act-default-state {
 		pins = "gpio26", "gpio21", "gpio50";
+		function = "gpio";
+		drive-strength = <2>;
+		bias-disable;
+	};
+
+	/* 主摄 VANA 1.8V 常开稳压器（TLMM12）：regulator-fixed 在开机即
+	 * 拉高 GPIO12，早于 IMX363 绑定，必须由稳压器节点自身先复用为 GPIO。
+	 */
+	cam0_vana_default: cam0-vana-default-state {
+		pins = "gpio12";
 		function = "gpio";
 		drive-strength = <2>;
 		bias-disable;

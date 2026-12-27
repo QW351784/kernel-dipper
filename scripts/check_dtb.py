@@ -396,9 +396,10 @@ def main():
               f"{compat} reset-gpios=TLMM{pin}", str(rst) if n else "未找到")
     # p0 / board 55 摄像头与显示/指纹供电引脚
     must_pinctrl = {
-        "cam-iovdd-regulator", "camera-ois-regulator",
-        "actuator-rear-regulator", "actuator-rear-aux-regulator",
-        "disp-vddio-regulator", "disp-vci-regulator", "fp-vdd-regulator",
+        "cam-iovdd-regulator", "cam0-vana-1p8-regulator",
+        "camera-ois-regulator", "actuator-rear-regulator",
+        "actuator-rear-aux-regulator", "disp-vddio-regulator",
+        "disp-vci-regulator", "fp-vdd-regulator",
     }
     for node_name, pin in [
         ("camera-vdig-ldo-regulator", 99), ("cam-iovdd-regulator", 75),
@@ -422,6 +423,7 @@ def main():
                                 str(slist(n, "pinctrl-names")))
     for state_node, want_pins in [
         ("cam-iovdd-default-state/vio", {"gpio75"}),
+        ("cam0-vana-default-state", {"gpio12"}),
         ("cam-act-default-state", {"gpio26", "gpio21", "gpio50"}),
         ("disp-vddio-default-state", {"gpio23"}),
         ("disp-vci-default-state", {"gpio35"}),
@@ -907,6 +909,42 @@ def main():
                     pin = cells[i + 1]
                     refs[kind].setdefault(pin, []).append(
                         (node["path"], k))
+
+    # boot-on/always-on 的固定稳压器会在消费者 probe 前直接拉高使能脚，
+    # 必须在稳压器节点自身带 default pinctrl 且覆盖其使能 GPIO。
+    early_regs = []
+    for node in nodes:
+        if "regulator-fixed" not in slist(node, "compatible"):
+            continue
+        if not ("regulator-boot-on" in node["props"] or
+                "regulator-always-on" in node["props"]):
+            continue
+        g = u32s(node, "gpio")
+        if len(g) < 2 or g[0] not in ctrl:
+            continue
+        kind, ctrl_path = ctrl[g[0]]
+        pin = g[1]
+        own = set()
+        if slist(node, "pinctrl-names") == ["default"]:
+            for hp in u32s(node, "pinctrl-0"):
+                st = phandle_map.get(hp)
+                if st is not None and \
+                   st["path"].startswith(ctrl_path + "/"):
+                    own |= collect_state_pins(st)
+        early_regs.append((node["path"], kind, pin, pin in own,
+                           slist(node, "pinctrl-names")))
+    bad_early = [(p, k, pin, names) for p, k, pin, ok, names
+                 in early_regs if not ok]
+    detail = ", ".join(
+        f"{p}({k} gpio{pin}, pinctrl-names={names})"
+        for p, k, pin, names in bad_early[:6])
+    ck.expect_value(
+        not bad_early,
+        f"boot-on/always-on 固定稳压器均自带 pinctrl"
+        f"（{len(early_regs)} 个）",
+        detail or ", ".join(
+            f"{p.rsplit('/', 1)[-1]}:{k}gpio{pin}"
+            for p, k, pin, _, _ in early_regs))
 
     # TLMM150 是 UFS_RESET 专用引脚，pinctrl-sdm845 中 mux_bit/oe_bit=-1。
     allowed_missing = {("tlmm", 150)}

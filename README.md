@@ -9,6 +9,13 @@ Xiaomi Mi8 (dipper / SDM845) 的 mainline 7.4 编译仓库。
 
 构建方式：GitHub Actions（`ubuntu-24.04` runner）。产物为 `sdm845-xiaomi-mi8-dipper.dtb`。
 
+## 为开机即上电的主摄 1.8V 稳压器补自身 pinctrl，并审计启动即上电稳压器（r30，2026-12-27）
+
+- 审计全部 `regulator-fixed` 发现：4 个带 GPIO 且 `regulator-boot-on`/`regulator-always-on` 的固定稳压器中，只有 `cam0_vana_1p8`（TLMM12，主摄 VANA 1.8V，常开）没有在自身节点绑定 `pinctrl-0`，依赖 IMX363 节点的 `cam_pwr_default`；但该稳压器在 regulator 框架 probe 时就会拉高 GPIO12，早于 IMX363 绑定，存在 GPIO 尚未复用为 GPIO 就使能的风险。
+- 新增 `cam0_vana_default`（`gpio12`，function=gpio，drive-strength=2，bias-disable）并绑定到 `cam0_vana_1p8` 的 `pinctrl-names="default"` / `pinctrl-0`，保证常开 1.8V 供电引脚在 regulator 上电前已完成复用。
+- `check_dtb.py` 增加 `cam0-vana-1p8-regulator` 与 `cam0-vana-default-state` 断言，并新增启动即上电稳压器审计：扫描所有 `regulator-fixed` 中带 `regulator-boot-on` 或 `regulator-always-on` 且 `gpio` 指向 TLMM/PM8998 控制器的节点，要求其自身 `pinctrl-names=["default"]` 且 `pinctrl-0` 引用的状态节点覆盖该使能引脚（当前 4 个：disp-vci、disp-vddio、cam0-vana-1p8、fp-vdd）。
+- 本版不新增内核配置符号或 compatible 字符串；新增 1 个 pinctrl 状态节点，DTB 节点数由 1058 增至 1059。
+
 ## 补回显示 VCI 固定稳压器并加入全局 GPIO/pinctrl 覆盖审计（r29，2026-12-27）
 
 - 对比官方 `dipper-p0.dtsi` 的全部 `regulator-fixed` 节点，发现此前只接了 `disp_vddio_vreg`（TLMM23），漏掉了官方的 `disp_vci_vreg`（TLMM35，`enable-active-high`，`regulator-boot-on`）。新增 `disp_vci_vreg` 固定稳压器（`regulator-always-on`，输入 `vph_pwr`）和 `disp_vci_default` pinctrl 状态，确保面板 VCI 供电在 regulator 框架启动和 late cleanup 后也保持开启；面板驱动没有 `vci` 消费者，因此用 always-on 而不是新增无驱动消费者的 supply。
