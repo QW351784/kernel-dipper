@@ -398,7 +398,7 @@ def main():
     must_pinctrl = {
         "cam-iovdd-regulator", "camera-ois-regulator",
         "actuator-rear-regulator", "actuator-rear-aux-regulator",
-        "disp-vddio-regulator", "fp-vdd-regulator",
+        "disp-vddio-regulator", "disp-vci-regulator", "fp-vdd-regulator",
     }
     for node_name, pin in [
         ("camera-vdig-ldo-regulator", 99), ("cam-iovdd-regulator", 75),
@@ -409,7 +409,7 @@ def main():
         ("ir-vana-regulator", 44), ("camera-ir-ldo-regulator", 22),
         ("camera-ois-regulator", 50), ("actuator-rear-regulator", 26),
         ("actuator-rear-aux-regulator", 21), ("disp-vddio-regulator", 23),
-        ("fp-vdd-regulator", 94),
+        ("disp-vci-regulator", 35), ("fp-vdd-regulator", 94),
     ]:
         n = ck.expect_node(node_name, path="/" + node_name)
         if n:
@@ -424,6 +424,7 @@ def main():
         ("cam-iovdd-default-state/vio", {"gpio75"}),
         ("cam-act-default-state", {"gpio26", "gpio21", "gpio50"}),
         ("disp-vddio-default-state", {"gpio23"}),
+        ("disp-vci-default-state", {"gpio35"}),
         ("fp-vdd-default-state", {"gpio94"}),
         ("panel-reset-default-state", {"gpio6"}),
         ("wcd9340-reset-default-state", {"gpio64"}),
@@ -830,6 +831,96 @@ def main():
           "CCI1 上无冲突前摄 eeprom@2d 节点")
     ck.ok(ck.find_path("/i2c-bus@0/eeprom@60") is None,
           "CCI0 上无冲突 IR eeprom@60 节点")
+
+    # 15. 全局 GPIO/pinctrl 覆盖审计：所有启用/禁用节点里通过 phandle
+    #     引用 TLMM 或 PM8998 GPIO 的属性，其引脚必须出现在至少一个被
+    #     pinctrl-N 引用的状态节点中（GPIO150 是 SDM845 专用 UFS_RESET，
+    #     没有 mux/oe 位，不需要常规 pinctrl）。
+    def prop_phandle(node):
+        for k in ("phandle", "linux,phandle"):
+            vals = u32s(node, k)
+            if vals:
+                return vals[0]
+        return None
+
+    phandle_map = {}
+    for node in nodes:
+        hp = prop_phandle(node)
+        if hp is not None:
+            phandle_map[hp] = node
+
+    ctrl = {}
+    for node in nodes:
+        if "qcom,sdm845-pinctrl" in slist(node, "compatible"):
+            ctrl[prop_phandle(node)] = ("tlmm", node["path"])
+        elif node["path"].endswith(
+                "/spmi@c440000/pmic@0/gpio@c000"):
+            ctrl[prop_phandle(node)] = ("pm8998", node["path"])
+
+    def collect_state_pins(state_node):
+        """收集状态节点（含子节点）里 pins 属性声明的 gpioN。"""
+        found = set()
+        prefix = state_node["path"] + "/"
+        for node in nodes:
+            if node["path"] != state_node["path"] and \
+               not node["path"].startswith(prefix):
+                continue
+            for item in slist(node, "pins"):
+                for tok in item.split(","):
+                    tok = tok.strip()
+                    if tok.startswith("gpio") and tok[4:].isdigit():
+                        found.add(int(tok[4:]))
+        return found
+
+    state_phandles = set()
+    for node in nodes:
+        for k in node["props"]:
+            if k.startswith("pinctrl-") and k != "pinctrl-names":
+                state_phandles.update(u32s(node, k))
+
+    covered = {"tlmm": set(), "pm8998": set()}
+    for hp in state_phandles:
+        st = phandle_map.get(hp)
+        if st is None:
+            continue
+        for kind, ctrl_path in ctrl.values():
+            if st["path"].startswith(ctrl_path + "/"):
+                covered[kind] |= collect_state_pins(st)
+
+    ctrl_paths = {path for _, path in ctrl.values()}
+    refs = {"tlmm": {}, "pm8998": {}}
+    for node in nodes:
+        if node["path"] in ctrl_paths:
+            continue
+        for k in node["props"]:
+            if k.startswith("pinctrl-") or k in (
+                    "phandle", "linux,phandle"):
+                continue
+            if not (k == "interrupts-extended" or k == "gpio" or
+                    k == "gpios" or k.endswith("-gpio") or
+                    k.endswith("-gpios")):
+                continue
+            cells = u32s(node, k)
+            for i, cell in enumerate(cells[:-1]):
+                if cell in ctrl:
+                    kind = ctrl[cell][0]
+                    pin = cells[i + 1]
+                    refs[kind].setdefault(pin, []).append(
+                        (node["path"], k))
+
+    # TLMM150 是 UFS_RESET 专用引脚，pinctrl-sdm845 中 mux_bit/oe_bit=-1。
+    allowed_missing = {("tlmm", 150)}
+    for kind, label in [("tlmm", "TLMM"), ("pm8998", "PM8998")]:
+        missing = sorted(p for p in refs[kind]
+                         if p not in covered[kind] and
+                         (kind, p) not in allowed_missing)
+        detail = ", ".join(
+            f"gpio{p}@{refs[kind][p][0][0]}:{refs[kind][p][0][1]}"
+            for p in missing[:6])
+        ck.expect_value(not missing,
+                        f"{label} GPIO 引用全部有 pinctrl 覆盖"
+                        f"（{len(refs[kind])} 个引脚）",
+                        detail or f"covered={len(covered[kind])}")
 
     print(f"\n结果: {ck.passed} 项通过, {ck.failed} 项失败")
     sys.exit(1 if ck.failed else 0)

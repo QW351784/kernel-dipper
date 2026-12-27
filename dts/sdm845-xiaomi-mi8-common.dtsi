@@ -228,6 +228,25 @@
 		regulator-max-microvolt = <3700000>;
 	};
 
+	/*
+	 * 显示 VCI 供电：官方 dipper-p0.dtsi 用 disp_vci_vreg（TLMM35，
+	 * enable-active-high，regulator-boot-on）。主线面板驱动只请求
+	 * vddio/vddpos/vddneg，没有 vci 消费者，因此这里显式 always-on，
+	 * 避免 regulator late cleanup 或后续重配把面板 VCI 断掉。
+	 */
+	disp_vci_vreg: disp-vci-regulator {
+		compatible = "regulator-fixed";
+		regulator-name = "disp_vci_vreg";
+		startup-delay-us = <4000>;
+		enable-active-high;
+		regulator-boot-on;
+		regulator-always-on;
+		gpio = <&tlmm 35 GPIO_ACTIVE_HIGH>;
+		vin-supply = <&vph_pwr>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&disp_vci_default>;
+	};
+
 	disp_vddio_vreg: disp-vddio-regulator {
 		compatible = "regulator-fixed";
 		regulator-name = "disp_vddio_vreg";
@@ -2034,6 +2053,14 @@
 	/* TAS2557 外放复位：TLMM76 */
 	tas2557_default: tas2557-default-state {
 		pins = "gpio76";
+		function = "gpio";
+		drive-strength = <2>;
+		bias-disable;
+	};
+
+	/* 显示 VCI 使能：TLMM35 */
+	disp_vci_default: disp-vci-default-state {
+		pins = "gpio35";
 		function = "gpio";
 		drive-strength = <2>;
 		bias-disable;

@@ -9,6 +9,12 @@ Xiaomi Mi8 (dipper / SDM845) 的 mainline 7.4 编译仓库。
 
 构建方式：GitHub Actions（`ubuntu-24.04` runner）。产物为 `sdm845-xiaomi-mi8-dipper.dtb`。
 
+## 补回显示 VCI 固定稳压器并加入全局 GPIO/pinctrl 覆盖审计（r29，2026-12-27）
+
+- 对比官方 `dipper-p0.dtsi` 的全部 `regulator-fixed` 节点，发现此前只接了 `disp_vddio_vreg`（TLMM23），漏掉了官方的 `disp_vci_vreg`（TLMM35，`enable-active-high`，`regulator-boot-on`）。新增 `disp_vci_vreg` 固定稳压器（`regulator-always-on`，输入 `vph_pwr`）和 `disp_vci_default` pinctrl 状态，确保面板 VCI 供电在 regulator 框架启动和 late cleanup 后也保持开启；面板驱动没有 `vci` 消费者，因此用 always-on 而不是新增无驱动消费者的 supply。
+- `check_dtb.py` 增加 `disp-vci-regulator`（gpio=35、pinctrl-names/default、pinctrl-0）与 `disp-vci-default-state`（pins=gpio35）断言；同时加入全局 GPIO/pinctrl 覆盖审计：收集所有 `pinctrl-N` 引用状态节点（含子节点）声明的 `pins`，再扫描所有节点的 `gpio`/`*-gpio`/`*-gpios`/`interrupts-extended` 属性中对 `qcom,sdm845-pinctrl`（TLMM）和 PM8998 GPIO 控制器的引用，要求每个被引用引脚都有 pinctrl 状态覆盖（SDM845 `UFS_RESET` 专用 GPIO150 除外）。这样以后再漏挂 pinctrl 会在 CI 的 `check_dtb.py` 直接失败。
+- 本版不新增内核配置符号或 compatible 字符串；DTB 节点数由 1056 增至 1058。`check_image.py` 的 125 config / 54 compatible 清单保持不变。
+
 ## 补齐音频/显示/传感器复位与中断 pinctrl，并修正 IMX363 复位脉冲（r28，2026-12-27）
 
 - 按控制器区分（TLMM 与 PM8998 GPIO）审计全部 GPIO 引用，发现 4 个 TLMM 引脚只被使用却没有任何 pinctrl 状态覆盖：面板复位 GPIO6、WCD9340 复位 GPIO64、TAS2557 外放复位 GPIO76、ICM20690 中断 GPIO118（GPIO150 是 SDM845 专用 `UFS_RESET` 引脚，本身无 mux，不需要 pinctrl）。
