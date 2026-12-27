@@ -3079,9 +3079,12 @@
  * 快充：PMI8998 SMB2 之外的并联充电芯片 SMB1355/SMB1354。
  * 官方 dipper-p0.dtsi 在 i2c10 上挂了 0x08 和 0x0c 两颗
  * （smb1355.dtsi 中 qcom,smb1355 @0x1000 的两个实例，默认并联模式
- * USBMID-USBMID、启用 CTM）。主线没有并联充电投票框架，驱动 probe
- * 后默认保持充电关闭，避免绕过主充电器的恒压/截止/温控而过充。
- * qcom,fcc-max-ua 只是给用户空间/后续协调层的单颗上限，不是自动开启。
+ * USBMID-USBMID、启用 CTM）。主线没有高通 pmic-voter 框架，驱动内置
+ * 保守自动并联监控：仅在主充电器 pmi8998_charger 报告 CHARGING、电池
+ * 电压低于 4.4V 恒压上限 60mV、电池温度 0~45°C 时按 fcc-max-ua 使能，
+ * 任一条件不满足、充满、拔出或过温立即关闭；SMB1355 自身 BATTOV 也
+ * 同步写入 4.4V 作为硬件过压兜底。用户态仍可通过 charge_behaviour
+ * 的 inhibit_charge 强制关闭，或写 auto 交回自动监控。
  */
 &i2c10 {
 	status = "okay";
@@ -3093,6 +3096,7 @@
 		monitored-battery = <&battery>;
 		qcom,parallel-mode = <3>;
 		qcom,enable-ctm;
+		qcom,auto-parallel-charge;
 		qcom,die-temp-threshold-degc = <90>;
 		qcom,fcc-max-ua = <1000000>;
 	};
@@ -3103,6 +3107,7 @@
 		monitored-battery = <&battery>;
 		qcom,parallel-mode = <3>;
 		qcom,enable-ctm;
+		qcom,auto-parallel-charge;
 		qcom,die-temp-threshold-degc = <90>;
 		qcom,fcc-max-ua = <1000000>;
 	};

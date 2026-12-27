@@ -586,9 +586,10 @@ def main():
                             f"{node} qcom,parallel-mode=3 (USBMID-USBMID)",
                             str(u32s(n, "qcom,parallel-mode")))
             ck.expect_prop(n, "qcom,enable-ctm", non_empty=False)
+            ck.expect_prop(n, "qcom,auto-parallel-charge", non_empty=False)
             ck.expect_prop(n, "monitored-battery")
             ck.expect_value(u32s(n, "qcom,fcc-max-ua") == [1000000],
-                            f"{node} qcom,fcc-max-ua=1A (手动使能上限)",
+                            f"{node} qcom,fcc-max-ua=1A (自动并联单颗上限)",
                             str(u32s(n, "qcom,fcc-max-ua")))
     bat = ck.find_path("/battery")
     ck.ok(bat is not None and

@@ -170,7 +170,7 @@ jobs:
             printf '\nconfig BATTERY_PMI8998_FG\n\ttristate "Qualcomm PMI8998 PMIC fuel gauge driver"\n\tdepends on MFD_SPMI_PMIC\n\thelp\n\t  PMI8998 fuel gauge on Xiaomi Mi 8 (dipper).\n' >> kernel/drivers/power/supply/Kconfig
           grep -q "BATTERY_PMI8998_FG" kernel/drivers/power/supply/Makefile || \
             echo 'obj-$(CONFIG_BATTERY_PMI8998_FG) += pmi8998_fg.o' >> kernel/drivers/power/supply/Makefile
-          # 并联快充：SMB1355/SMB1354（i2c10 @0x08/@0x0c；默认关闭充电使能，见驱动注释）
+          # 并联快充：SMB1355/SMB1354（i2c10 @0x08/@0x0c；主充 CHARGING + 电池电压/温度安全窗口自动联动，见驱动注释）
           cp -v drivers/power/supply/qcom-smb1355.c kernel/drivers/power/supply/
           grep -q "config CHARGER_SMB1355" kernel/drivers/power/supply/Kconfig || \
             printf '\nconfig CHARGER_SMB1355\n\ttristate "Qualcomm SMB1355/SMB1354 parallel charger"\n\tdepends on I2C\n\tdepends on POWER_SUPPLY\n\thelp\n\t  SMB1355/SMB1354 I2C parallel charger on Xiaomi Mi 8 (dipper).\n' >> kernel/drivers/power/supply/Kconfig

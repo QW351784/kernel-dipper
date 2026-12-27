@@ -9,6 +9,13 @@ Xiaomi Mi8 (dipper / SDM845) 的 mainline 7.4 编译仓库。
 
 构建方式：GitHub Actions（`ubuntu-24.04` runner）。产物为 `sdm845-xiaomi-mi8-dipper.dtb`。
 
+## 接通 SMB1355/SMB1354 并联快充自动监控并补硬件恒压兜底（r33，2026-12-27）
+
+- 为 SMB1355/SMB1354 驱动补上真正的并联充电协调：新增可选 `qcom,auto-parallel-charge`（两个节点均启用）和 2 秒周期监控工作，仅在主充电器 `pmi8998_charger` 状态为 `CHARGING`、电量计 `qcom-battery` 电压低于 `4.4V - 60mV` 且电池温度处于 `0~45°C` 时，按 `qcom,fcc-max-ua`（每颗 1A）写入 FCC 并使能；主充充满/拔出/过温/电压进入恒压区任一条件失效时立即关闭并联路径。
+- 修复此前未写入 SMB1355 硬件过压寄存器的缺口：`smb1355_hw_init()` 现在把电池 `constant-charge-voltage-max-microvolt`（4.4V）换算后写入 `CHGR_BATTOV_CFG`（`0x1070`，2.45V 起、10mV/step），作为并联芯片硬件过压兜底；同时调整 probe 顺序，先读取 battery info 再做硬件初始化。
+- `charge_behaviour` 语义保持可管：写 `inhibit_charge` 会关闭自动监控并强制关断并联路径，写 `auto` 重新交给安全窗口监控；`constant_charge_current=0` 同步停用自动监控，避免用户态手动关断后被 2 秒监控重新打开。关机/解绑动作会停掉 monitor/watchdog 并释放主充/电量计 power_supply 引用。
+- `scripts/collect-dipper-diag.sh` 电源采集增加 `charge_behaviour`、恒流/恒压、输入限流、温度、`usb_type` 等字段；`scripts/check_dtb.py` 对两个 SMB1355 节点增加 `qcom,auto-parallel-charge` 断言。本版不新增内核配置或 compatible 清单项，DTB 节点数仍为 1060，`check_image.py` 仍为 127 configs / 54 compatible。
+
 ## 接上 OTG 外部 5V boost、修复指纹供电链路并增强实机诊断（r32，2026-12-27）
 
 - 补回官方 `ext_5v_boost` 固定稳压器（PMI8998 GPIO10，`enable-active-high`，ramp 1600us）及 PMI8998 GPIO10 `output-low` pinctrl 状态 `usb2_ext_5v_boost_default`；默认不常开，避免接电脑时 VBUS 反灌。

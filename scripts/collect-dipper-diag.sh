@@ -107,7 +107,7 @@ echo "===== power supply ====="
 for p in /sys/class/power_supply/*; do
 	[ -d "$p" ] || continue
 	echo "--- $p ---"
-	for f in type status online present voltage_now current_now power_now capacity charge_full charge_full_design; do
+	for f in type status health online present voltage_now current_now power_now capacity charge_full charge_full_design charge_behaviour constant_charge_current constant_charge_current_max constant_charge_voltage input_current_limit current_max temp usb_type; do
 		[ -r "$p/$f" ] && echo "$f: $(cat "$p/$f" 2>/dev/null)"
 	done
 done

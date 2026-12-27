@@ -38,6 +38,7 @@
 #define SMB1355_CHG_EN_POLARITY_BIT		BIT(6)
 #define SMB1355_CFG_REG				0x1053
 #define SMB1355_FAST_CHARGE_CURRENT_CFG_REG	0x1061
+#define SMB1355_CHGR_BATTOV_CFG_REG		0x1070
 #define SMB1355_CHGR_PRE_TO_FAST_THRESHOLD_CFG_REG 0x1074
 #define SMB1355_BATIF_ENG_SMISC_CFG_REG		0x1272
 #define SMB1355_BATIF_CFG_SMISC_BATID_REG	0x1273
@@ -83,7 +84,12 @@
 #define SMB1355_ICL_MAX_UA			5000000
 #define SMB1355_BATTOV_MIN_UV			2450000
 #define SMB1355_BATTOV_MAX_UV			4900000
+#define SMB1355_BATTOV_STEP_UV			10000
 #define SMB1355_WATCHDOG_PET_MS			4000
+#define SMB1355_MONITOR_INTERVAL_MS		2000
+#define SMB1355_AUTO_CV_MARGIN_UV		60000
+#define SMB1355_AUTO_TEMP_MIN_DECIC		0
+#define SMB1355_AUTO_TEMP_MAX_DECIC		450
 
 #define SMB1355_PL_USBIN_MODE(mode)		((mode) == 1 || (mode) == 2)
 
@@ -98,18 +104,24 @@ struct smb1355_chip {
 	struct regmap *map;
 	struct power_supply *psy;
 	struct power_supply_desc psy_desc;
+	struct power_supply *main_psy;
+	struct power_supply *batt_psy;
 	char *psy_name;
 	const char *model;
 	struct mutex lock;
 	struct delayed_work watchdog;
+	struct delayed_work monitor;
 
 	int fcc_max_ua;
 	int fcc_ua;
 	int icl_max_ua;
 	int fv_max_uv;
+	int auto_fcc_ua;
 	unsigned int die_temp_degc;
 
 	bool usb_input;
+	bool monitor_enabled;
+	bool auto_owned;
 	bool enable_ctm;
 	bool enabled;
 	bool available;
@@ -219,6 +231,102 @@ fail:
 	return ret;
 }
 
+static int smb1355_program_fcc_locked(struct smb1355_chip *chip, int ua)
+{
+	unsigned int code;
+	int ret;
+
+	if (ua < 0 || ua > chip->fcc_max_ua)
+		return -ERANGE;
+
+	code = ua / SMB1355_FCC_STEP_UA;
+	if (code > 0xff)
+		code = 0xff;
+
+	if (!code && chip->enabled)
+		smb1355_disable_locked(chip);
+
+	ret = smb1355_secure_write(chip,
+				   SMB1355_FAST_CHARGE_CURRENT_CFG_REG,
+				   code & 0xff);
+	if (!ret)
+		chip->fcc_ua = code * SMB1355_FCC_STEP_UA;
+
+	return ret;
+}
+
+static bool smb1355_auto_conditions_ok(struct smb1355_chip *chip)
+{
+	union power_supply_propval val;
+	int ret;
+
+	if (!chip->monitor_enabled || chip->stopping || !chip->available)
+		return false;
+
+	if (!chip->main_psy)
+		chip->main_psy = power_supply_get_by_name("pmi8998_charger");
+	if (!chip->batt_psy)
+		chip->batt_psy = power_supply_get_by_name("qcom-battery");
+	if (!chip->main_psy || !chip->batt_psy)
+		return false;
+
+	ret = power_supply_get_property(chip->main_psy,
+					POWER_SUPPLY_PROP_STATUS, &val);
+	if (ret || val.intval != POWER_SUPPLY_STATUS_CHARGING)
+		return false;
+
+	ret = power_supply_get_property(chip->batt_psy,
+					POWER_SUPPLY_PROP_VOLTAGE_NOW, &val);
+	if (ret || val.intval <= 0 ||
+	    val.intval > chip->fv_max_uv - SMB1355_AUTO_CV_MARGIN_UV)
+		return false;
+
+	ret = power_supply_get_property(chip->batt_psy,
+					POWER_SUPPLY_PROP_TEMP, &val);
+	if (ret || val.intval < SMB1355_AUTO_TEMP_MIN_DECIC ||
+	    val.intval > SMB1355_AUTO_TEMP_MAX_DECIC)
+		return false;
+
+	return true;
+}
+
+static void smb1355_monitor_work(struct work_struct *work)
+{
+	struct smb1355_chip *chip = container_of(work, struct smb1355_chip,
+						 monitor.work);
+	bool enable;
+	int ret;
+
+	mutex_lock(&chip->lock);
+	if (!chip->monitor_enabled || chip->stopping)
+		goto out_unlock;
+
+	enable = smb1355_auto_conditions_ok(chip);
+	if (enable && !chip->enabled) {
+		ret = smb1355_program_fcc_locked(chip, chip->auto_fcc_ua);
+		if (!ret)
+			ret = smb1355_enable_locked(chip);
+		if (ret) {
+			dev_warn_ratelimited(chip->dev,
+					     "auto parallel enable failed: %d\n",
+					     ret);
+			smb1355_disable_locked(chip);
+		} else {
+			chip->auto_owned = true;
+		}
+	} else if (!enable && chip->enabled && chip->auto_owned) {
+		smb1355_disable_locked(chip);
+		chip->auto_owned = false;
+	}
+
+	schedule_delayed_work(&chip->monitor,
+			      msecs_to_jiffies(SMB1355_MONITOR_INTERVAL_MS));
+out_unlock:
+	mutex_unlock(&chip->lock);
+	if (chip->psy)
+		power_supply_changed(chip->psy);
+}
+
 static void smb1355_watchdog_work(struct work_struct *work)
 {
 	struct smb1355_chip *chip = container_of(to_delayed_work(work),
@@ -303,6 +411,18 @@ static int smb1355_hw_init(struct smb1355_chip *chip)
 			     SMB1355_CLOCK_REQUEST_CMD_BIT);
 	if (ret)
 		return ret;
+
+	/* 硬件电池过压上限：与电量计恒压值一致，防止并联芯片绕过主充 CV 过充 */
+	if (chip->fv_max_uv >= SMB1355_BATTOV_MIN_UV &&
+	    chip->fv_max_uv <= SMB1355_BATTOV_MAX_UV) {
+		unsigned int ov = (chip->fv_max_uv - SMB1355_BATTOV_MIN_UV) /
+				  SMB1355_BATTOV_STEP_UV;
+
+		ret = smb1355_update(chip, SMB1355_CHGR_BATTOV_CFG_REG,
+				     0xff, min(ov, 0xffU));
+		if (ret)
+			return ret;
+	}
 
 	for (i = 1; i < ARRAY_SIZE(sequence); i++) {
 		ret = smb1355_update(chip, sequence[i].reg,
@@ -437,6 +557,7 @@ static int smb1355_set_property(struct power_supply *psy,
 				const union power_supply_propval *val)
 {
 	struct smb1355_chip *chip = power_supply_get_drvdata(psy);
+	bool kick_monitor = false;
 	int ret = 0;
 	unsigned int code;
 
@@ -450,9 +571,13 @@ static int smb1355_set_property(struct power_supply *psy,
 	switch (prop) {
 	case POWER_SUPPLY_PROP_CHARGE_BEHAVIOUR:
 		if (val->intval == POWER_SUPPLY_CHARGE_BEHAVIOUR_AUTO) {
-			ret = smb1355_enable_locked(chip);
+			chip->monitor_enabled = true;
+			chip->auto_owned = chip->enabled;
+			kick_monitor = true;
 		} else if (val->intval ==
 			   POWER_SUPPLY_CHARGE_BEHAVIOUR_INHIBIT_CHARGE) {
+			chip->monitor_enabled = false;
+			chip->auto_owned = false;
 			smb1355_disable_locked(chip);
 		} else {
 			ret = -EINVAL;
@@ -467,14 +592,11 @@ static int smb1355_set_property(struct power_supply *psy,
 			ret = -ERANGE;
 			break;
 		}
-		code = val->intval / SMB1355_FCC_STEP_UA;
-		if (!code && chip->enabled)
-			smb1355_disable_locked(chip);
-		ret = smb1355_secure_write(chip,
-					   SMB1355_FAST_CHARGE_CURRENT_CFG_REG,
-					   code & 0xff);
-		if (!ret)
-			chip->fcc_ua = code * SMB1355_FCC_STEP_UA;
+		if (!val->intval) {
+			chip->monitor_enabled = false;
+			chip->auto_owned = false;
+		}
+		ret = smb1355_program_fcc_locked(chip, val->intval);
 		break;
 	case POWER_SUPPLY_PROP_INPUT_CURRENT_LIMIT:
 		if (!chip->usb_input) {
@@ -509,8 +631,11 @@ static int smb1355_set_property(struct power_supply *psy,
 
 out_unlock:
 	mutex_unlock(&chip->lock);
-	if (!ret)
+	if (!ret) {
+		if (kick_monitor)
+			mod_delayed_work(system_wq, &chip->monitor, 0);
 		power_supply_changed(psy);
+	}
 	return ret;
 }
 
@@ -547,10 +672,21 @@ static void smb1355_shutdown_action(void *data)
 
 	mutex_lock(&chip->lock);
 	chip->stopping = true;
+	chip->monitor_enabled = false;
+	chip->auto_owned = false;
 	if (chip->enabled)
 		smb1355_disable_locked(chip);
 	mutex_unlock(&chip->lock);
 	cancel_delayed_work_sync(&chip->watchdog);
+	cancel_delayed_work_sync(&chip->monitor);
+	if (chip->main_psy) {
+		power_supply_put(chip->main_psy);
+		chip->main_psy = NULL;
+	}
+	if (chip->batt_psy) {
+		power_supply_put(chip->batt_psy);
+		chip->batt_psy = NULL;
+	}
 }
 
 static int smb1355_probe(struct i2c_client *client)
@@ -573,6 +709,7 @@ static int smb1355_probe(struct i2c_client *client)
 	chip->usb_input = false;
 	mutex_init(&chip->lock);
 	INIT_DELAYED_WORK(&chip->watchdog, smb1355_watchdog_work);
+	INIT_DELAYED_WORK(&chip->monitor, smb1355_monitor_work);
 
 	chip->map = devm_regmap_init_i2c(client, &smb1355_regmap_config);
 	if (IS_ERR(chip->map))
@@ -645,9 +782,7 @@ static int smb1355_probe(struct i2c_client *client)
 		chip->icl_max_ua = u32val;
 	}
 
-	ret = smb1355_hw_init(chip);
-	if (ret)
-		return dev_err_probe(dev, ret, "hardware init failed\n");
+	chip->auto_fcc_ua = chip->fcc_max_ua;
 
 	chip->psy_desc = smb1355_psy_desc_template;
 	chip->psy_name = devm_kasprintf(dev, GFP_KERNEL, "smb1355-%x",
@@ -681,15 +816,27 @@ static int smb1355_probe(struct i2c_client *client)
 			 "missing qcom,fcc-max-ua or battery constant-charge-voltage-max; charging disabled\n");
 	}
 
+	ret = smb1355_hw_init(chip);
+	if (ret)
+		return dev_err_probe(dev, ret, "hardware init failed\n");
+
 	ret = devm_add_action_or_reset(dev, smb1355_shutdown_action, chip);
 	if (ret)
 		return ret;
 
+	if (of_property_read_bool(dev->of_node, "qcom,auto-parallel-charge") &&
+	    chip->available) {
+		chip->monitor_enabled = true;
+		schedule_delayed_work(&chip->monitor, 0);
+	}
+
 	ret = regmap_read(chip->map, SMB1355_MISC_STATUS_REG, &val);
-	dev_info(dev, "%s at 0x%02x probed, input/status=%#x, parallel=%s, ctm=%s, fcc_max=%u uA%s\n",
+	dev_info(dev, "%s at 0x%02x probed, input/status=%#x, parallel=%s, ctm=%s, fv=%d uV, fcc_max=%u uA%s%s\n",
 		 chip->model, client->addr, ret ? 0 : val,
 		 chip->usb_input ? "USBIN" : "USBMID",
-		 chip->enable_ctm ? "on" : "off", chip->fcc_max_ua,
+		 chip->enable_ctm ? "on" : "off", chip->fv_max_uv,
+		 chip->fcc_max_ua,
+		 chip->monitor_enabled ? ", auto parallel supervisor" : "",
 		 chip->available ? "" : " (manual charging disabled)");
 
 	return 0;
