@@ -491,10 +491,11 @@
 	fingerprint_fpc: fingerprint_fpc {
 		compatible = "fpc,fpc1020";
 		fpc,gpio-irq-gpios = <&tlmm 79 GPIO_ACTIVE_HIGH>;
-		pinctrl-names = "fpc1020_reset_reset",
+		pinctrl-names = "default", "fpc1020_reset_reset",
 				"fpc1020_reset_active";
-		pinctrl-0 = <&fpc_reset_reset>;
-		pinctrl-1 = <&fpc_reset_active>;
+		pinctrl-0 = <&fpc_irq_default>;
+		pinctrl-1 = <&fpc_reset_reset>;
+		pinctrl-2 = <&fpc_reset_active>;
 		status = "disabled";
 	};
 };
@@ -2098,6 +2099,14 @@
 		function = "gpio";
 		drive-strength = <2>;
 		bias-disable;
+	};
+
+	/* FPC1020 中断脚：gpio79（Goodix 关闭时仍需把该脚复用为 GPIO 输入） */
+	fpc_irq_default: fpc-irq-default-state {
+		pins = "gpio79";
+		function = "gpio";
+		drive-strength = <2>;
+		bias-pull-down;
 	};
 
 	/* FPC1020 复位脚：gpio37，状态命名与官方 msm_gpio_37 一致 */

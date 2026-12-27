@@ -590,10 +590,18 @@ def main():
         ck.ok(len(g) == 3 and g[1] == 79,
               "FPC fingerprint fpc,gpio-irq-gpios=TLMM79", str(g))
         ck.expect_value(slist(fp_fpc, "pinctrl-names") ==
-                        ["fpc1020_reset_reset", "fpc1020_reset_active"],
-                        "FPC pinctrl-names 匹配驱动", str(slist(fp_fpc, "pinctrl-names")))
+                        ["default", "fpc1020_reset_reset",
+                         "fpc1020_reset_active"],
+                        "FPC pinctrl-names 匹配驱动（含 IRQ default）",
+                        str(slist(fp_fpc, "pinctrl-names")))
         ck.expect_prop(fp_fpc, "pinctrl-0")
         ck.expect_prop(fp_fpc, "pinctrl-1")
+        ck.expect_prop(fp_fpc, "pinctrl-2")
+        ck.ok(ck.find_path("/fpc-irq-default-state") is not None and
+              "gpio79" in slist(ck.find_path("/fpc-irq-default-state"), "pins"),
+              "FPC IRQ pinctrl 使用 gpio79",
+              str(slist(ck.find_path("/fpc-irq-default-state"), "pins"))
+              if ck.find_path("/fpc-irq-default-state") else "未找到")
         ck.ok(fp_goodix is not None and status(fp_goodix) == "disabled",
               "FPC 变体中 Goodix 指纹 disabled（避免抢 GPIO79）",
               f"{fp_goodix['path']} status={status(fp_goodix)}" if fp_goodix else "未找到")
