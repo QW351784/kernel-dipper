@@ -33,11 +33,11 @@ r35 继续审计 Android 用户态依赖，发现大量驱动仍是 `=m`（当�
 
 ## r37 新增：策略路由、蓝牙 LE/PAN/HID、自动休眠、DM 与安全加固
 
-r37 继续审计 Android 用户态依赖，一次性补齐 47 项并加入 `check_image.py`（307→354 项）：
+r37 继续审计 Android 用户态依赖，一次性补齐 46 项并加入 `check_image.py`（307→353 项）；原计划的 `NET_IP_TUNNEL` 是无 prompt 的 select 符号，当前被 `IPV6_SIT=m` 带成 `=m`，不能单独 `=y`，未列入强制断言：
 
 | 类别 | 配置 | 用途 |
 |---|---|---|
-| 策略路由/多网络 | `IP_ADVANCED_ROUTER=y`、`IP_MULTIPLE_TABLES=y`、`IPV6_MULTIPLE_TABLES=y`、`CGROUP_NET_CLASSID/PRIO=y`、`NET_IP_TUNNEL=y`、`VLAN_8021Q=y`、`NETFILTER_XTABLES_COMPAT=y`、`BRIDGE_NF_EBTABLES(_LEGACY)=y` | Android netd `ip rule` 多网络/VPN/热点 tethering、32 位 iptables/ebtables 兼容、IP 隧道/VLAN |
+| 策略路由/多网络 | `IP_ADVANCED_ROUTER=y`、`IP_MULTIPLE_TABLES=y`、`IPV6_MULTIPLE_TABLES=y`、`CGROUP_NET_CLASSID/PRIO=y`、`VLAN_8021Q=y`、`NETFILTER_XTABLES_COMPAT=y`、`BRIDGE_NF_EBTABLES(_LEGACY)=y` | Android netd `ip rule` 多网络/VPN/热点 tethering、32 位 iptables/ebtables 兼容、IP 隧道/VLAN |
 | 套接字诊断 | `INET_UDP_DIAG=y`、`UNIX_DIAG=y`、`NETLINK_DIAG=y`、`PACKET_DIAG=y`、`XFRM_STATISTICS=y`、`QRTR_TUN=y` | `ss`/netd 诊断、xfrm 统计、QRTR TUN 调试 |
 | 防火墙扩展 | `NETFILTER_XT_MATCH_BPF/CGROUP/CONNLABEL/SOCKET/STATISTIC/TIME=y`、`NETFILTER_XT_TARGET_AUDIT/TPROXY=y` | Android netd/透明代理/审计/流量统计常用 xt 匹配与目标 |
 | 蓝牙 | `BT_LE=y`、`BT_RFCOMM=y`、`BT_RFCOMM_TTY=y`、`BT_BNEP=y`、`BT_BNEP_MC_FILTER=y`、`BT_BNEP_PROTO_FILTER=y`、`BT_HIDP=y`、`BT_HCIUART_QCA=y`、`BT_QCA=y` | BLE、蓝牙网络共享 PAN/BNEP、RFCOMM、蓝牙 HID 输入设备；此前 `BT_LE`/RFCOMM/BNEP 未启用 |
