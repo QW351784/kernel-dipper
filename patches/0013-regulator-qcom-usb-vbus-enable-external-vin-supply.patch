@@ -119,7 +119,7 @@ Signed-off-by: QW351784 <qw351784@users.noreply.github.com>
  	config.init_data = init_data;
  	config.of_node = dev->of_node;
  	config.regmap = regmap;
-+	config.drvdata = priv;
++	config.driver_data = priv;
  
  	rdev = devm_regulator_register(dev, rdesc, &config);
  	if (IS_ERR(rdev)) {
