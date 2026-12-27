@@ -17,7 +17,9 @@
 #include <linux/module.h>
 #include <linux/mutex.h>
 #include <linux/of.h>
+#include <linux/property.h>
 #include <linux/regmap.h>
+#include <linux/string.h>
 
 #include <sound/pcm.h>
 #include <sound/pcm_params.h>
@@ -160,6 +162,8 @@ struct tas2557 {
 	bool fw_loaded;
 	bool cal_loaded;
 	bool powered;
+	bool resume_powered;
+	char cal_fw_name[64];
 	unsigned int current_program;
 	unsigned int current_config;
 	unsigned int current_rate;
@@ -900,10 +904,10 @@ static int tas2557_load_firmware(struct tas2557 *tas2557)
 
 	tas2557->fw_loaded = true;
 
-	ret = request_firmware(&fw, TAS2557_CAL_FW_NAME, tas2557->dev);
+	ret = request_firmware(&fw, tas2557->cal_fw_name, tas2557->dev);
 	if (ret) {
 		dev_warn(tas2557->dev, "calibration firmware %s not found: %d\n",
-			 TAS2557_CAL_FW_NAME, ret);
+			 tas2557->cal_fw_name, ret);
 		return 0;
 	}
 
@@ -991,8 +995,59 @@ static const struct snd_soc_dapm_route tas2557_audio_map[] = {
 	{ "OUT", NULL, "ClassD" },
 };
 
+static int tas2557_component_suspend(struct snd_soc_component *component)
+{
+	struct tas2557 *tas2557 = snd_soc_component_get_drvdata(component);
+	int ret = 0;
+
+	mutex_lock(&tas2557->state_lock);
+	tas2557->resume_powered = tas2557->powered;
+	if (tas2557->powered) {
+		ret = tas2557_power_off(tas2557);
+		if (ret) {
+			dev_err(tas2557->dev, "failed to power off on suspend: %d\n",
+				ret);
+			tas2557_shutdown(tas2557);
+			tas2557->powered = false;
+		}
+	}
+	mutex_unlock(&tas2557->state_lock);
+
+	/* Keep system suspend moving even if the amplifier did not mute cleanly. */
+	return 0;
+}
+
+static int tas2557_component_resume(struct snd_soc_component *component)
+{
+	struct tas2557 *tas2557 = snd_soc_component_get_drvdata(component);
+	bool restore;
+	int ret = 0;
+
+	mutex_lock(&tas2557->state_lock);
+	restore = tas2557->resume_powered;
+	tas2557->resume_powered = false;
+
+	if (restore) {
+		ret = tas2557_load_program(tas2557, tas2557->current_program,
+					   tas2557->current_rate ?: 48000);
+		if (!ret)
+			ret = tas2557_power_on(tas2557);
+		if (ret) {
+			dev_err(tas2557->dev, "failed to restore on resume: %d\n",
+				ret);
+			tas2557_shutdown(tas2557);
+			tas2557->powered = false;
+		}
+	}
+	mutex_unlock(&tas2557->state_lock);
+
+	return 0;
+}
+
 static const struct snd_soc_component_driver tas2557_component_driver = {
 	.probe = tas2557_component_probe,
+	.suspend = tas2557_component_suspend,
+	.resume = tas2557_component_resume,
 	.dapm_widgets = tas2557_dapm_widgets,
 	.num_dapm_widgets = ARRAY_SIZE(tas2557_dapm_widgets),
 	.dapm_routes = tas2557_audio_map,
@@ -1102,6 +1157,17 @@ static int tas2557_i2c_probe(struct i2c_client *client)
 	tas2557->dev = dev;
 	tas2557->current_book = -1;
 	tas2557->current_page = -1;
+	strscpy(tas2557->cal_fw_name, TAS2557_CAL_FW_NAME,
+		sizeof(tas2557->cal_fw_name));
+	{
+		const char *cal_name;
+
+		if (!device_property_read_string(dev, "ti,calibration-filename",
+						 &cal_name) && cal_name &&
+		    cal_name[0])
+			strscpy(tas2557->cal_fw_name, cal_name,
+				sizeof(tas2557->cal_fw_name));
+	}
 	mutex_init(&tas2557->io_lock);
 	mutex_init(&tas2557->state_lock);
 

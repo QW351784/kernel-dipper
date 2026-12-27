@@ -1491,9 +1491,8 @@ static void imx363_remove(struct i2c_client *client)
 	pm_runtime_set_suspended(&client->dev);
 }
 
-static const struct dev_pm_ops imx363_pm_ops = {
-	SET_RUNTIME_PM_OPS(imx363_power_off, imx363_power_on, NULL)
-};
+static DEFINE_RUNTIME_DEV_PM_OPS(imx363_pm_ops, imx363_power_off,
+				  imx363_power_on, NULL);
 
 #ifdef CONFIG_ACPI
 static const struct acpi_device_id imx363_acpi_ids[] = {
@@ -1513,7 +1512,7 @@ MODULE_DEVICE_TABLE(of, imx363_dt_ids);
 static struct i2c_driver imx363_i2c_driver = {
 	.driver = {
 		.name = "imx363",
-		.pm = &imx363_pm_ops,
+		.pm = pm_ptr(&imx363_pm_ops),
 		.acpi_match_table = ACPI_PTR(imx363_acpi_ids),
 		.of_match_table	= imx363_dt_ids,
 	},

@@ -53,6 +53,9 @@ GPIO27 同时被 speaker-id 检测和 SPI2 MISO 占用，GPIO30 同时被原厂 
 - 如果以后拿到原厂 `tas2557_cal.bin`（或针对具体扬声器的校准文件），可把它放入
   `/lib/firmware/ti/tas2557/tas2557_cal.bin`（或改成内嵌），无需占用 GPIO27；
   此时 speaker-id 仍由外部指定校准文件代替。
+- r37 起 TAS2557 驱动支持可选 DT 属性 `ti,calibration-filename`（如
+  `ti,calibration-filename = "ti/tas2557/dipper_cal.bin";`）覆盖默认校准文件路径，
+  不指定时仍使用 `ti/tas2557/tas2557_cal.bin`；校准文件缺失只 warning，不会阻止播放。
 - 只有在确认 ICM20690 改走其他总线（需要改板或重新飞线）后，才可能把 GPIO27
   还给 speaker-id；当前不改。
 

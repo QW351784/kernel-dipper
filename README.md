@@ -9,6 +9,14 @@ Xiaomi Mi8 (dipper / SDM845) 的 mainline 7.4 编译仓库。
 
 构建方式：GitHub Actions（`ubuntu-24.04` runner）。产物为 `sdm845-xiaomi-mi8-dipper.dtb`。
 
+## 补齐 Android 策略路由/蓝牙 LE/PAN/自动休眠与相机/音频系统休眠（r37，2026-12-27）
+
+- 继续审计 r36 内嵌 `.config` 发现 Android 关键基础配置仍缺失：`IP_ADVANCED_ROUTER/IP_MULTIPLE_TABLES/IPV6_MULTIPLE_TABLES`（netd 策略路由/多网络/VPN 必需）、`BT_LE/RFCOMM/BNEP/HIDP`（BLE、蓝牙网络共享/HID）、`PM_AUTOSLEEP/PM_USERSPACE_AUTOSLEEP`（Android 自动休眠/wakeup_count）、`NL80211_TESTMODE`、`NETFILTER_XTABLES_COMPAT`、`BRIDGE_NF_EBTABLES(_LEGACY)`、`NET_IP_TUNNEL/VLAN_8021Q/QRTR_TUN`、`DM_VERITY_FEC/DM_VERITY_VERIFY_ROOTHASH_SIG/ENCRYPTED_KEYS/TRUSTED_KEYS` 以及 Android 推荐的 `HARDENED_USERCOPY/FORTIFY_SOURCE/SLAB_FREELIST_*` 等加固项。r37 一次性把 47 项改为 `=y`，`check_image.py` 强制断言 307→354 项。
+- 相机电源管理：`BU63164` OIS 增加 system suspend/resume（休眠前写 SERVO_ONLY 并关电，若此前 enabled 则唤醒后重新下载固件并恢复 OIS_ON）；`BU64753` VCM、`IMX363`、`S5K3T1` 从仅 runtime PM 改为 `DEFINE_RUNTIME_DEV_PM_OPS`，系统休眠时也会强制断电、唤醒恢复，避免相机管线跨休眠漏电/失效。
+- 音频：`TAS2557` 增加 ASoC component suspend/resume（休眠前安全 shutdown，若此前在播放则唤醒后按 current_program/current_rate 重载固件并恢复 startup/unmute）；新增可选 DT 属性 `ti,calibration-filename` 覆盖校准文件路径，默认仍 `ti/tas2557/tas2557_cal.bin`。
+- 新增 `scripts/setup-dipper-modem.sh`：从 `/vendor/firmware_mnt/image` 或指定目录校验并平铺安装 `mba.mbn`、`modem.mdt`/分段 `modem.b00..b28`（或 `--single-modem` 把 `modem.mbn` 安装为 `modem.mdt`）、`wlanmdsp.mbn`、`modemr.jsn`、`modemuw.jsn`，并提示还需启动的 `qrtr-ns`/`rmtfs`/`tqftpserv`；`scripts/collect-dipper-diag.sh` 增加 `ip rule`/`ip -6 rule`、`/sys/power/{autosleep,wakeup_count,wake_lock,wake_unlock}`、`hciconfig`/`btmgmt`/hci 信息与 TAS2557/BU63164/IMX363/S5K3T1 休眠日志采集。
+- 本版不改 DTB，节点数仍 1060、compatible 仍 54；配置变化触发完整重编。
+
 ## 面板驱动接管显示 VCI 供电、Goodix 接入 vdd 稳压器（r36，2026-12-27）
 
 - EA8074 面板驱动此前只请求 `vddio/vddpos/vddneg`，`disp_vci_vreg` 只能靠 `regulator-always-on` 常开；r36 把 `vci` 加入面板驱动 regulator 列表（第一个，`regulator_bulk_enable` 先开 VCI、`unprepare` 逆序关闭），DTS 面板节点补 `vci-supply = <&disp_vci_vreg>`，并移除 `disp_vci_vreg` 的 `regulator-always-on`（保留 `regulator-boot-on` 维持开机显示）。`check_dtb.py` 增加 `display panel vci-supply` 与 `disp-vci-regulator` 非 always-on 断言；不新增 DTB 节点（仍 1060）。

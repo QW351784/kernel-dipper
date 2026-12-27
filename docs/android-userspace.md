@@ -31,12 +31,28 @@ r35 继续审计 Android 用户态依赖，发现大量驱动仍是 `=m`（当�
 
 另外 `drivers/iio/light/tmd2725.c` 增加 `system_sleep` suspend/resume：休眠时关闭 ALS/PS 使能，唤醒时恢复 `PON|AEN|PEN`，避免休眠期间传感器持续采样。
 
+## r37 新增：策略路由、蓝牙 LE/PAN/HID、自动休眠、DM 与安全加固
+
+r37 继续审计 Android 用户态依赖，一次性补齐 47 项并加入 `check_image.py`（307→354 项）：
+
+| 类别 | 配置 | 用途 |
+|---|---|---|
+| 策略路由/多网络 | `IP_ADVANCED_ROUTER=y`、`IP_MULTIPLE_TABLES=y`、`IPV6_MULTIPLE_TABLES=y`、`CGROUP_NET_CLASSID/PRIO=y`、`NET_IP_TUNNEL=y`、`VLAN_8021Q=y`、`NETFILTER_XTABLES_COMPAT=y`、`BRIDGE_NF_EBTABLES(_LEGACY)=y` | Android netd `ip rule` 多网络/VPN/热点 tethering、32 位 iptables/ebtables 兼容、IP 隧道/VLAN |
+| 套接字诊断 | `INET_UDP_DIAG=y`、`UNIX_DIAG=y`、`NETLINK_DIAG=y`、`PACKET_DIAG=y`、`XFRM_STATISTICS=y`、`QRTR_TUN=y` | `ss`/netd 诊断、xfrm 统计、QRTR TUN 调试 |
+| 防火墙扩展 | `NETFILTER_XT_MATCH_BPF/CGROUP/CONNLABEL/SOCKET/STATISTIC/TIME=y`、`NETFILTER_XT_TARGET_AUDIT/TPROXY=y` | Android netd/透明代理/审计/流量统计常用 xt 匹配与目标 |
+| 蓝牙 | `BT_LE=y`、`BT_RFCOMM=y`、`BT_RFCOMM_TTY=y`、`BT_BNEP=y`、`BT_BNEP_MC_FILTER=y`、`BT_BNEP_PROTO_FILTER=y`、`BT_HIDP=y`、`BT_HCIUART_QCA=y`、`BT_QCA=y` | BLE、蓝牙网络共享 PAN/BNEP、RFCOMM、蓝牙 HID 输入设备；此前 `BT_LE`/RFCOMM/BNEP 未启用 |
+| 自动休眠 | `PM_AUTOSLEEP=y`、`PM_USERSPACE_AUTOSLEEP=y`、`PM_WAKELOCKS=y` | Android `/sys/power/wakeup_count`、autosleep 与 wake lock 电源管理 |
+| WiFi 测试模式 | `NL80211_TESTMODE=y` | WCN3990/ath10k 校准/测试模式命令 |
+| device-mapper/密钥 | `DM_VERITY_FEC=y`、`DM_VERITY_VERIFY_ROOTHASH_SIG=y`、`ENCRYPTED_KEYS=y`、`TRUSTED_KEYS=y`、`DM_ZERO=y`、`DM_MIRROR=y` | dm-verity FEC 恢复、root hash 签名校验、内核密钥环 |
+| 安全加固 | `HARDENED_USERCOPY=y`、`FORTIFY_SOURCE=y`、`SLAB_FREELIST_HARDENED/RANDOM=y`、`SHUFFLE_PAGE_ALLOCATOR=y`、`INIT_ON_ALLOC_DEFAULT_ON=y`、`RANDOMIZE_KSTACK_OFFSET_DEFAULT=y` | Android 推荐内核安全加固 |
+
 ## 实机检查（r35 增补）
 
 - `/proc/pressure/cpu|memory|io` 是否存在并持续更新；`/proc/swaps` 与 `/sys/block/zram0/{disksize,comp_algorithm,mm_stat}`。
 - `/proc/net/ip_tables_names`、`ip6_tables_names`、`arp_tables_names` 与 `nft list ruleset` 是否可用；`/proc/net/xfrm_stat` 是否可读。
 - 插 OTG U 盘/键鼠/网卡后，`/sys/bus/usb/devices/*`、`/sys/class/udc/*/state`、`dmesg | grep -E 'usb|uas|exfat|ntfs'` 是否有枚举记录。
 - `scripts/collect-dipper-diag.sh` 已自动采集以上内容。
+- r37 新增采集：`ip rule show` / `ip -6 rule show`、`/sys/power/autosleep`、`/sys/power/wakeup_count`、`/sys/power/wake_lock`、`hciconfig -a`/`btmgmt info`/`/sys/class/bluetooth/hci*`，以及 `dmesg` 中 `bluetooth|hci0|btqca|PM: suspend|tas2557|bu63164|bu64753|imx363|s5k3t1|tmd2725` 过滤。
 
 ## 关键注意点
 

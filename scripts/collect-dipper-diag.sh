@@ -162,6 +162,25 @@ command -v ip >/dev/null 2>&1 && {
 dmesg 2>/dev/null | grep -Ei 'zram|zsmalloc|psi|nf_tables|xtables|xfrm|ipsec' | tail -n 60 || true
 
 echo
+echo "===== Android routing policy / suspend / BT LE ====="
+command -v ip >/dev/null 2>&1 && {
+	echo "--- ip rule ---"
+	ip rule show 2>/dev/null || true
+	echo "--- ip -6 rule ---"
+	ip -6 rule show 2>/dev/null || true
+}
+for f in /sys/power/autosleep /sys/power/wakeup_count /sys/power/wake_lock /sys/power/wake_unlock; do
+	[ -r "$f" ] && echo "$f: $(cat "$f" 2>/dev/null)"
+done
+command -v hciconfig >/dev/null 2>&1 && hciconfig -a 2>/dev/null || true
+command -v btmgmt >/dev/null 2>&1 && btmgmt info 2>/dev/null || true
+for h in /sys/class/bluetooth/hci*; do
+	[ -d "$h" ] || continue
+	echo "$(basename "$h"): address=$(cat "$h/address" 2>/dev/null) type=$(cat "$h/type" 2>/dev/null)"
+done
+dmesg 2>/dev/null | grep -Ei 'bluetooth|hci0|btqca|PM: suspend|tas2557|bu63164|bu64753|imx363|s5k3t1|tmd2725' | tail -n 80 || true
+
+echo
 echo "===== pstore / ramoops ====="
 ls -l /sys/fs/pstore 2>/dev/null || true
 for f in /sys/fs/pstore/*; do

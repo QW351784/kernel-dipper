@@ -1468,9 +1468,8 @@ static void sns_remove(struct i2c_client *client)
 	}
 }
 
-static const struct dev_pm_ops sns_pm_ops = {
-	SET_RUNTIME_PM_OPS(sns_power_off, sns_power_on, NULL)
-};
+static DEFINE_RUNTIME_DEV_PM_OPS(sns_pm_ops, sns_power_off, sns_power_on,
+				  NULL);
 
 static const struct of_device_id sns_of_match[] = {
 	{ .compatible = "samsung,s5k3t1" },
@@ -1481,7 +1480,7 @@ MODULE_DEVICE_TABLE(of, sns_of_match);
 static struct i2c_driver sns_i2c_driver = {
 	.driver = {
 		.name = "s5k3t1",
-		.pm = &sns_pm_ops,
+		.pm = pm_ptr(&sns_pm_ops),
 		.of_match_table = sns_of_match,
 	},
 	.probe = sns_probe,

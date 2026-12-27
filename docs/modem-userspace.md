@@ -92,6 +92,25 @@ Android 原厂系统一般在 `init.qcom.rc` / vendor init 中已启动对应服
 PostmarketOS / Alpine / systemd 时安装 `rmtfs`、`qrtr`、`tqftpserv` 并启用对应的
 service。
 
+### 3.1 一键平铺安装脚本（r37）
+
+非 Android 或手写部署可用仓库自带脚本校验并复制固件，避免遗漏分段镜像：
+
+```sh
+# 从已挂载的小米原厂 firmware 分区安装（推荐）
+sudo scripts/setup-dipper-modem.sh --source /vendor/firmware_mnt/image
+
+# 只有单文件 modem.mbn 的固件包
+sudo scripts/setup-dipper-modem.sh --source /path/to/firmware --single-modem
+
+# 只校验不复制
+scripts/setup-dipper-modem.sh --source /path/to/firmware --dry-run
+```
+
+脚本会检查 `mba.mbn`/`wlanmdsp.mbn` 体积、`modem.mdt` 与 `modem.b00..b28` 分段是否存在，
+复制到 `/lib/firmware`（或 `--dest` 指定目录），并提醒仍需启动 `qrtr-ns`、`rmtfs`、
+`tqftpserv`；不会修改固件内容或签名。
+
 ## 4. 启动后检查
 
 ```sh

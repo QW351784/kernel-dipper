@@ -430,9 +430,8 @@ static void bu64753_remove(struct i2c_client *client)
 	v4l2_ctrl_handler_free(&lens->ctrls);
 }
 
-static const struct dev_pm_ops bu64753_pm_ops = {
-	SET_RUNTIME_PM_OPS(bu64753_suspend, bu64753_resume, NULL)
-};
+static DEFINE_RUNTIME_DEV_PM_OPS(bu64753_pm_ops, bu64753_suspend,
+				  bu64753_resume, NULL);
 
 static const struct of_device_id bu64753_of_match[] = {
 	{ .compatible = "rohm,bu64753" },
@@ -443,7 +442,7 @@ MODULE_DEVICE_TABLE(of, bu64753_of_match);
 static struct i2c_driver bu64753_driver = {
 	.driver = {
 		.name = BU64753_DRIVER_NAME,
-		.pm = &bu64753_pm_ops,
+		.pm = pm_ptr(&bu64753_pm_ops),
 		.of_match_table = bu64753_of_match,
 	},
 	.probe = bu64753_probe,

@@ -36,6 +36,7 @@
 #include <linux/module.h>
 #include <linux/mutex.h>
 #include <linux/nvmem-consumer.h>
+#include <linux/pm.h>
 #include <linux/property.h>
 #include <linux/regmap.h>
 #include <linux/regulator/consumer.h>
@@ -90,6 +91,7 @@ struct bu63164 {
 	bool powered;
 	bool firmware_loaded;
 	bool enabled;
+	bool restore_on_resume;
 	u16 firmware_version;
 	u16 coeff_version;
 };
@@ -495,6 +497,59 @@ static void bu63164_power_off(struct bu63164 *ois)
 	ois->enabled = false;
 }
 
+static int bu63164_suspend(struct device *dev)
+{
+	struct bu63164 *ois = dev_get_drvdata(dev);
+
+	mutex_lock(&ois->lock);
+	ois->restore_on_resume = ois->enabled;
+	if (ois->powered) {
+		if (ois->firmware_loaded &&
+		    bu63164_mem_write(ois, BU63164_MEM_EQCTL,
+				      BU63164_EQCTL_SERVO_ONLY))
+			dev_warn(dev, "failed to park OIS before suspend\n");
+		bu63164_power_off(ois);
+	}
+	mutex_unlock(&ois->lock);
+
+	return 0;
+}
+
+static int bu63164_resume(struct device *dev)
+{
+	struct bu63164 *ois = dev_get_drvdata(dev);
+	bool restore;
+	int ret = 0;
+
+	mutex_lock(&ois->lock);
+	restore = ois->restore_on_resume;
+	ois->restore_on_resume = false;
+
+	if (restore) {
+		ret = bu63164_power_on(ois);
+		if (!ret)
+			ret = bu63164_load_firmware(ois);
+		if (!ret)
+			ret = bu63164_mem_write(ois, BU63164_MEM_EQCTL,
+						BU63164_EQCTL_OIS_ON);
+		if (!ret) {
+			ois->enabled = true;
+			usleep_range(10000, 15000);
+			dev_info(dev, "OIS restored after resume\n");
+		} else {
+			dev_err(dev, "failed to restore OIS after resume: %d\n",
+				ret);
+			bu63164_power_off(ois);
+		}
+	}
+	mutex_unlock(&ois->lock);
+
+	return 0;
+}
+
+static DEFINE_SIMPLE_DEV_PM_OPS(bu63164_pm_ops, bu63164_suspend,
+				bu63164_resume);
+
 static ssize_t enable_store(struct device *dev, struct device_attribute *attr,
 			    const char *buf, size_t count)
 {
@@ -699,6 +754,7 @@ static struct i2c_driver bu63164_driver = {
 	.driver = {
 		.name = BU63164_DRIVER_NAME,
 		.of_match_table = bu63164_of_match,
+		.pm = pm_sleep_ptr(&bu63164_pm_ops),
 	},
 	.probe = bu63164_probe,
 	.remove = bu63164_remove,
