@@ -233,6 +233,22 @@
 	};
 
 	/*
+	 * USB Type-C OTG 外部 5V boost：官方 sdm845-pmic-overlay.dtsi
+	 * 定义为 regulator-fixed，由 PMI8998 GPIO10 使能，ramp 1600us。
+	 * 这里默认关闭；只有 pmi8998_vbus 被 TCPM 切到 SRC 输出 VBUS 时，
+	 * qcom-usb-vbus 驱动通过 vin-supply 才把它打开，避免常开/反灌。
+	 */
+	ext_5v_boost: ext-5v-boost-regulator {
+		compatible = "regulator-fixed";
+		regulator-name = "ext_5v_boost";
+		gpio = <&pmi8998_gpios 10 GPIO_ACTIVE_HIGH>;
+		enable-active-high;
+		regulator-enable-ramp-delay = <1600>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&usb2_ext_5v_boost_default>;
+	};
+
+	/*
 	 * 显示 VCI 供电：官方 dipper-p0.dtsi 用 disp_vci_vreg（TLMM35，
 	 * enable-active-high，regulator-boot-on）。主线面板驱动只请求
 	 * vddio/vddpos/vddneg，没有 vci 消费者，因此这里显式 always-on，
@@ -486,6 +502,7 @@
 		startup-delay-us = <4000>;
 		enable-active-high;
 		regulator-boot-on;
+		regulator-always-on;
 		vin-supply = <&vph_pwr>;
 		pinctrl-names = "default";
 		pinctrl-0 = <&fp_vdd_default>;
@@ -516,6 +533,15 @@
 	fingerprint_fpc: fingerprint_fpc {
 		compatible = "fpc,fpc1020";
 		fpc,gpio-irq-gpios = <&tlmm 79 GPIO_ACTIVE_HIGH>;
+		/*
+		 * 驱动 vreg_setup() 实际会 regulator_get("vdd_ana") 和
+		 * regulator_get("fp_vdd_vreg")：vdd_ana 是 PM8998 L14 1.8V
+		 * （官方同样设 regulator-boot-on），fp_vdd_vreg 是 TLMM94
+		 * 3.3V 指纹主电源。显式挂上 supply，避免拿到 dummy regulator
+		 * 导致 enable/disable 实际没有操作硬件。
+		 */
+		vdd_ana-supply = <&vreg_l14a_1p88>;
+		fp_vdd_vreg-supply = <&fp_vdd_vreg>;
 		pinctrl-names = "default", "fpc1020_reset_reset",
 				"fpc1020_reset_active";
 		pinctrl-0 = <&fpc_irq_default>;
@@ -1628,6 +1654,16 @@
 	};
 };
 
+&pmi8998_gpios {
+	/* USB OTG 外部 5V boost 使能脚：PMI8998 GPIO10，默认拉低关闭 */
+	usb2_ext_5v_boost_default: usb2-ext-5v-boost-default-state {
+		pins = "gpio10";
+		function = "normal";
+		output-low;
+		power-source = <0>;
+	};
+};
+
 &pmi8998_lpg {
 	status = "okay";
 
@@ -2323,6 +2359,8 @@
 &pmi8998_vbus {
 	regulator-min-microamp = <500000>;
 	regulator-max-microamp = <1500000>;
+	/* 打开/关闭 OTG VBUS 时由驱动联动外部 5V boost (PMI8998 GPIO10) */
+	vin-supply = <&ext_5v_boost>;
 	status = "okay";
 };
 

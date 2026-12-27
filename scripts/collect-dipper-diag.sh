@@ -124,6 +124,34 @@ for l in /sys/class/leds/*; do
 done
 
 echo
+echo "===== pstore / ramoops ====="
+ls -l /sys/fs/pstore 2>/dev/null || true
+for f in /sys/fs/pstore/*; do
+	[ -f "$f" ] || continue
+	echo "--- $f ---"
+	wc -c "$f" 2>/dev/null || true
+	tail -n 80 "$f" 2>/dev/null || true
+done
+dmesg 2>/dev/null | grep -Ei 'pstore|ramoops' || true
+
+echo
+echo "===== USB OTG / regulators ====="
+for r in /sys/class/regulator/regulator*; do
+	[ -d "$r" ] || continue
+	name="$(cat "$r/name" 2>/dev/null)"
+	case "$name" in
+	*ext_5v_boost*|*usb_vbus*|*vbus*|*fp_vdd_vreg*|*vdd_ana*|*ldo14*)
+		echo "$(basename "$r"): name=${name:-?} state=$(cat "$r/state" 2>/dev/null) users=$(cat "$r/num_users" 2>/dev/null) ua=$(cat "$r/microamps_requested" 2>/dev/null)"
+		;;
+	esac
+done
+ls -l /sys/class/typec /sys/class/usb_role 2>/dev/null || true
+for u in /sys/class/usb_role/*; do
+	[ -d "$u" ] || continue
+	echo "$(basename "$u"): role=$(cat "$u/role" 2>/dev/null)"
+done
+
+echo
 echo "===== audio ====="
 cat /proc/asound/cards 2>/dev/null || true
 cat /proc/asound/pcm 2>/dev/null || true

@@ -9,6 +9,14 @@ Xiaomi Mi8 (dipper / SDM845) 的 mainline 7.4 编译仓库。
 
 构建方式：GitHub Actions（`ubuntu-24.04` runner）。产物为 `sdm845-xiaomi-mi8-dipper.dtb`。
 
+## 接上 OTG 外部 5V boost、修复指纹供电链路并增强实机诊断（r32，2026-12-27）
+
+- 补回官方 `ext_5v_boost` 固定稳压器（PMI8998 GPIO10，`enable-active-high`，ramp 1600us）及 PMI8998 GPIO10 `output-low` pinctrl 状态 `usb2_ext_5v_boost_default`；默认不常开，避免接电脑时 VBUS 反灌。
+- 新增 `patches/0013-regulator-qcom-usb-vbus-enable-external-vin-supply.patch`：给 `qcom-usb-vbus-regulator` 增加可选 `vin-supply`（`devm_regulator_get_optional(dev, "vin")`），在使能/关闭 `pmi8998_vbus` 时同步打开/关闭外部 boost；DTS 在 `&pmi8998_vbus` 写 `vin-supply = <&ext_5v_boost>`，只有 Type-C TCPM 切到 SRC 输出 VBUS 时才上电 5V。
+- 修复指纹供电：`fp_vdd_vreg` 原来只有 `regulator-boot-on` 没有消费者，`use_count=0` 会被 regulator late cleanup 在开机后关闭；现加 `regulator-always-on` 保证 Goodix/FPC 两种 DTB 下 TLMM94 3.3V 常开。FPC1020 节点补 `vdd_ana-supply = <&vreg_l14a_1p88>` 与 `fp_vdd_vreg-supply = <&fp_vdd_vreg>`，避免驱动 `regulator_get("vdd_ana"/"fp_vdd_vreg")` 拿到 dummy regulator 后 enable/disable 不操作硬件。
+- `scripts/collect-dipper-diag.sh` 增加 `/sys/fs/pstore` 日志尾部与 pstore/ramoops dmesg 采集，以及 `ext_5v_boost`/`usb_vbus`/`fp_vdd_vreg` 等稳压器状态和 `/sys/class/usb_role/*/role` 采集，方便实机验证 OTG host 与指纹供电。
+- `check_dtb.py` 增加 `ext_5v_boost`（gpio10、ramp-delay、pinctrl、非 always-on）、`usb2-ext-5v-boost-default-state`（gpio10/output-low）、`pmi8998_vbus vin-supply`、FPC 两路 supply、`fp-vdd-regulator always-on` 断言。本版不新增内核配置或 compatible 清单项，仍为 127 configs / 54 compatible；新增 2 个 DTB 节点（ext regulator + pinctrl state），节点数 1058→1060。
+
 ## 恢复 ramoops、修正单色白色通知灯并禁用无引出的次级 USB（r31，2026-12-27）
 
 - 恢复 `reserved-memory/ramoops@b0000000`（4MB，`record/console/ftrace` 各 256KB、`pmsg` 2MB、`ecc-size=0`），与官方 `sdm845-xiaomi-common.dtsi` 一致；CI 配置新增 `CONFIG_PSTORE_CONSOLE=y`、`CONFIG_PSTORE_PMSG=y`（配合已有 `PSTORE`/`PSTORE_RAM`），重启后可从 `/sys/fs/pstore/` 读取上次启动的 console 日志与用户态 pmsg。`check_image.py` required config 由 125 增至 127，`check_dtb.py` 新增 ramoops 地址/大小断言；新增 1 个 DTB 节点。

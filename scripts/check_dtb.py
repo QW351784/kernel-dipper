@@ -521,6 +521,41 @@ def main():
                         u32s(n, "regulator-max-microamp") == [1500000],
                         "vbus regulator 500mA..1.5A",
                         f"{u32s(n, 'regulator-min-microamp')}..{u32s(n, 'regulator-max-microamp')}")
+        ck.expect_prop(n, "vin-supply")
+    extv = ck.expect_node("ext_5v_boost OTG 5V regulator",
+                          path="/ext-5v-boost-regulator")
+    if extv:
+        comp = slist(extv, "compatible")
+        ck.ok("regulator-fixed" in comp,
+              "ext-5v-boost-regulator compatible=regulator-fixed", ",".join(comp))
+        ck.ok(sval(extv, "regulator-name") == "ext_5v_boost",
+              "ext_5v_boost regulator-name 正确",
+              str(sval(extv, "regulator-name")))
+        g = u32s(extv, "gpio")
+        ck.ok(len(g) == 3 and g[1] == 10 and g[2] == 0,
+              "ext_5v_boost gpio=PMI8998 GPIO10 ACTIVE_HIGH", str(g))
+        ck.ok("enable-active-high" in extv["props"],
+              "ext_5v_boost enable-active-high", "")
+        ck.ok(u32s(extv, "regulator-enable-ramp-delay") == [1600],
+              "ext_5v_boost ramp-delay=1600us",
+              str(u32s(extv, "regulator-enable-ramp-delay")))
+        ck.expect_value(slist(extv, "pinctrl-names") == ["default"],
+                        "ext_5v_boost pinctrl-names=default",
+                        str(slist(extv, "pinctrl-names")))
+        ck.expect_prop(extv, "pinctrl-0")
+        ck.ok("regulator-boot-on" not in extv["props"] and
+              "regulator-always-on" not in extv["props"],
+              "ext_5v_boost 不常开（由 pmi8998_vbus vin-supply 按需联动）", "")
+    ost = ck.expect_node("usb2-ext-5v-boost-default-state",
+                         path="/usb2-ext-5v-boost-default-state")
+    if ost:
+        pins = slist(ost, "pins")
+        ck.ok("gpio10" in pins, "ext_5v_boost pinctrl pins 含 gpio10", str(pins))
+        ck.ok(sval(ost, "function") == "normal",
+              "ext_5v_boost pinctrl function=normal",
+              str(sval(ost, "function")))
+        ck.ok("output-low" in ost["props"],
+              "ext_5v_boost pinctrl 默认 output-low", "")
     dwc3 = ck.find_path("/usb@a600000")
     if dwc3 and "snps,dwc3" in slist(dwc3, "compatible"):
         ck.expect_value(sval(dwc3, "dr_mode") == "otg", "usb_1_dwc3 dr_mode=otg",
@@ -632,6 +667,9 @@ def main():
     fp_fpc = ck.find_path("/fingerprint_fpc")
     ck.ok(fp_fpc is not None and "fpc,fpc1020" in slist(fp_fpc, "compatible"),
           "FPC1020 指纹节点存在", fp_fpc["path"] if fp_fpc else "未找到")
+    if fp_fpc:
+        ck.expect_prop(fp_fpc, "vdd_ana-supply")
+        ck.expect_prop(fp_fpc, "fp_vdd_vreg-supply")
     fpc_variant = fp_fpc is not None and status(fp_fpc) == "okay"
     if fpc_variant:
         g = u32s(fp_fpc, "fpc,gpio-irq-gpios")
@@ -679,8 +717,9 @@ def main():
     ck.ok(ck.find_path("/fp-default-state") is not None,
           "fingerprint pinctrl state 节点存在", "fp-default-state")
     fp_vreg = ck.find_path("/fp-vdd-regulator")
-    ck.ok(fp_vreg is not None and "regulator-boot-on" in fp_vreg["props"],
-          "fp-vdd-regulator 存在且 regulator-boot-on",
+    ck.ok(fp_vreg is not None and "regulator-boot-on" in fp_vreg["props"] and
+          "regulator-always-on" in fp_vreg["props"],
+          "fp-vdd-regulator 存在且 regulator-boot-on + regulator-always-on",
           fp_vreg["path"] if fp_vreg else "未找到")
 
     # 13. 本轮补全：PMIC 兼容名、SPI8 指纹、NFC 时钟、TAS2557 GPIO、Atmel 触摸
