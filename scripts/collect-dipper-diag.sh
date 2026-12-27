@@ -124,6 +124,17 @@ for l in /sys/class/leds/*; do
 done
 
 echo
+echo "===== Android userspace / storage ====="
+if [ -r /sys/fs/selinux/enforce ]; then
+	echo "selinux_enforce: $(cat /sys/fs/selinux/enforce 2>/dev/null)"
+else
+	echo "selinuxfs: unavailable"
+fi
+grep -E ' /(data|system|system_ext|vendor|product|odm|metadata|persist|cache)( |$)' /proc/mounts 2>/dev/null || true
+ls -l /dev/block/mapper /dev/block/by-name 2>/dev/null || true
+dmesg 2>/dev/null | grep -Ei 'dm-verity|dm-crypt|f2fs|overlay|selinux|avc' | tail -n 80 || true
+
+echo
 echo "===== pstore / ramoops ====="
 ls -l /sys/fs/pstore 2>/dev/null || true
 for f in /sys/fs/pstore/*; do

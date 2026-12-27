@@ -261,9 +261,32 @@ jobs:
             --enable TOUCHSCREEN_STMFTS \
             --enable EROFS_FS \
             --enable EROFS_FS_ZIP \
+            --enable EROFS_FS_ZIP_ZSTD \
+            --enable EROFS_FS_ZIP_DEFLATE \
             --enable ANDROID_BINDER_IPC \
             --enable ANDROID_BINDERFS \
+            --enable BLK_DEV_DM \
             --enable DM_VERITY \
+            --enable DM_CRYPT \
+            --enable F2FS_FS \
+            --enable F2FS_FS_XATTR \
+            --enable F2FS_FS_POSIX_ACL \
+            --enable F2FS_FS_SECURITY \
+            --enable F2FS_FS_COMPRESSION \
+            --enable F2FS_FS_LZO \
+            --enable F2FS_FS_LZ4 \
+            --enable F2FS_FS_ZSTD \
+            --enable FS_ENCRYPTION \
+            --enable FS_ENCRYPTION_INLINE_CRYPT \
+            --enable CRYPTO_XTS \
+            --enable OVERLAY_FS \
+            --enable SECURITY_NETWORK \
+            --enable SECURITY_SELINUX \
+            --enable SECURITY_SELINUX_BOOTPARAM \
+            --enable SECURITY_SELINUX_DEVELOP \
+            --disable DEFAULT_SECURITY_DAC \
+            --enable DEFAULT_SECURITY_SELINUX \
+            --set-str LSM "landlock,lockdown,yama,loadpin,safesetid,selinux,ipe,bpf" \
             --enable DMABUF_HEAPS \
             --enable DMABUF_HEAPS_SYSTEM \
             --enable QCOM_TSENS \

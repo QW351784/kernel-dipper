@@ -9,6 +9,18 @@ Xiaomi Mi8 (dipper / SDM845) 的 mainline 7.4 编译仓库。
 
 构建方式：GitHub Actions（`ubuntu-24.04` runner）。产物为 `sdm845-xiaomi-mi8-dipper.dtb`。
 
+## 补齐 Android 用户态内建配置：dm-verity/dm-crypt、F2FS、文件加密、overlayfs、SELinux、EROFS 压缩（r34，2026-12-27）
+
+- 审计发现 CI 虽写了 `--enable DM_VERITY`，但 `CONFIG_BLK_DEV_DM=m` 会把 `DM_VERITY` 限制成 `=m`，而构建只产出 `Image`、不打包模块，实际 dm-verity 没有编入内核；同时 `DM_CRYPT`、`F2FS_FS`、`FS_ENCRYPTION`、`OVERLAY_FS`、`SECURITY_SELINUX` 均缺失或为模块。r34 全部改为内建：
+  - `BLK_DEV_DM=y`、`DM_VERITY=y`、`DM_CRYPT=y`、`CRYPTO_XTS=y`；
+  - `F2FS_FS=y` 及 xattr/POSIX ACL/security/compression/LZO/LZ4/ZSTD 子项；
+  - `FS_ENCRYPTION=y`、`FS_ENCRYPTION_INLINE_CRYPT=y`（ext4/f2fs 文件级加密）；
+  - `OVERLAY_FS=y`、`EROFS_FS_ZIP_ZSTD=y`、`EROFS_FS_ZIP_DEFLATE=y`；
+  - `SECURITY_NETWORK=y`、`SECURITY_SELINUX=y`、`SECURITY_SELINUX_BOOTPARAM=y`、`SECURITY_SELINUX_DEVELOP=y`，并切换 `DEFAULT_SECURITY_SELINUX=y`、显式 `CONFIG_LSM` 含 `selinux`（避免默认 `DEFAULT_SECURITY_DAC` 导致 SELinux 不启用）。
+- `scripts/check_image.py` 将上述 20 个配置加入 `REQUIRED_CONFIGS`（127→147），并新增 `CONFIG_LSM` 含 `selinux` 断言，防止以后再出现 `=m` 静默漏编。
+- `scripts/collect-dipper-diag.sh` 增加 Android 用户态/存储诊断段：SELinux enforce、`/data`/`/system`/`/vendor` 等挂载类型、`/dev/block/mapper`、`dmesg` 中 dm-verity/dm-crypt/f2fs/overlay/SELinux/AVC 日志。
+- 新增 `docs/android-userspace.md` 记录上述配置用途、`CONFIG_LSM` 坑点与实机检查方法。本版不新增 DTB 节点（仍 1060）、不新增 compatible 字符串（仍 54）。
+
 ## 接通 SMB1355/SMB1354 并联快充自动监控并补硬件恒压兜底（r33，2026-12-27）
 
 - 为 SMB1355/SMB1354 驱动补上真正的并联充电协调：新增可选 `qcom,auto-parallel-charge`（两个节点均启用）和 2 秒周期监控工作，仅在主充电器 `pmi8998_charger` 状态为 `CHARGING`、电量计 `qcom-battery` 电压低于 `4.4V - 60mV` 且电池温度处于 `0~45°C` 时，按 `qcom,fcc-max-ua`（每颗 1A）写入 FCC 并使能；主充充满/拔出/过温/电压进入恒压区任一条件失效时立即关闭并联路径。

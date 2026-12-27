@@ -34,6 +34,14 @@ REQUIRED_CONFIGS = [
     "QCOM_SPMI_ADC5", "QCOM_SPMI_ADC_TM5", "QCOM_SPMI_TEMP_ALARM",
     "QCOM_SPMI_VADC", "QCOM_VADC_COMMON", "QCOM_SPMI_RRADC",
     "RTC_DRV_PM8XXX", "HW_RANDOM_QCOM",
+    # Android 用户态 / 存储（r34：此前 DM_VERITY 被 BLK_DEV_DM=m 限制成模块，未编进 Image）
+    "BLK_DEV_DM", "DM_VERITY", "DM_CRYPT",
+    "F2FS_FS", "F2FS_FS_XATTR", "F2FS_FS_POSIX_ACL", "F2FS_FS_SECURITY",
+    "F2FS_FS_COMPRESSION", "F2FS_FS_LZO", "F2FS_FS_LZ4", "F2FS_FS_ZSTD",
+    "FS_ENCRYPTION", "CRYPTO_XTS", "OVERLAY_FS",
+    "EROFS_FS_ZIP_ZSTD", "EROFS_FS_ZIP_DEFLATE",
+    "SECURITY_NETWORK", "SECURITY_SELINUX",
+    "SECURITY_SELINUX_BOOTPARAM", "SECURITY_SELINUX_DEVELOP",
     # USB / UFS / PCIe / WiFi PHY
     "PHY_QCOM_QMP", "PHY_QCOM_QMP_PCIE", "PHY_QCOM_QMP_UFS",
     "PHY_QCOM_QMP_COMBO", "PHY_QCOM_QMP_USB", "PHY_QCOM_QUSB2",
@@ -134,6 +142,8 @@ def main():
             cfg[k[len("CONFIG_"):]] = v
     for sym in REQUIRED_CONFIGS:
         check(cfg.get(sym) == "y", f"CONFIG_{sym}=y", f"实际={cfg.get(sym, 'unset')}")
+    check("selinux" in cfg.get("LSM", ""), "CONFIG_LSM 含 selinux",
+          cfg.get("LSM", "unset"))
 
     for s in REQUIRED_COMPAT_STRINGS:
         check(s.encode() in image, f"Image 含兼容串 {s}")
