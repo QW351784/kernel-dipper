@@ -1257,8 +1257,9 @@
 
 		backlight = <&pmi8998_wled>;
 		reset-gpios = <&tlmm 6 GPIO_ACTIVE_LOW>;
+		esd-gpios = <&tlmm 52 GPIO_ACTIVE_LOW>;
 		pinctrl-names = "default";
-		pinctrl-0 = <&panel_reset_default>;
+		pinctrl-0 = <&panel_reset_default &panel_esd_default>;
 
 		status = "disabled";
 
@@ -2081,6 +2082,14 @@
 		function = "gpio";
 		drive-strength = <2>;
 		bias-disable;
+	};
+
+	/* 显示面板 ESD 检测：TLMM52（低电平触发，下游 esd-err-irq-gpio） */
+	panel_esd_default: panel-esd-default-state {
+		pins = "gpio52";
+		function = "gpio";
+		input-enable;
+		bias-pull-up;
 	};
 
 	/* WCD9340 复位：TLMM64；gpio54 中断复用仍由 wcd_intr_default 提供 */

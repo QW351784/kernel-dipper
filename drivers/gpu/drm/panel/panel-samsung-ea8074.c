@@ -5,7 +5,11 @@
 
 #include <linux/delay.h>
 #include <linux/gpio/consumer.h>
+#include <linux/interrupt.h>
+#include <linux/jiffies.h>
+#include <linux/mutex.h>
 #include <linux/regulator/consumer.h>
+#include <linux/workqueue.h>
 #include <linux/module.h>
 #include <linux/of.h>
 
@@ -36,6 +40,10 @@ struct ss_notch_fhd_ea8074 {
 	struct regulator_bulk_data supplies[ARRAY_SIZE(regulator_names)];
 
 	struct gpio_desc *reset_gpio;
+	struct gpio_desc *esd_gpio;
+	struct mutex lock;
+	struct delayed_work esd_work;
+	bool active;
 };
 
 static inline
@@ -60,6 +68,38 @@ static void ss_notch_fhd_ea8074_reset(struct ss_notch_fhd_ea8074 *ctx)
 	usleep_range(1000, 2000);
 	gpiod_set_value_cansleep(ctx->reset_gpio, 0);
 	usleep_range(10000, 11000);
+}
+
+static int ss_notch_fhd_ea8074_on(struct ss_notch_fhd_ea8074 *ctx);
+
+static void ss_notch_fhd_ea8074_esd_work(struct work_struct *work)
+{
+	struct ss_notch_fhd_ea8074 *ctx =
+		container_of(work, struct ss_notch_fhd_ea8074, esd_work.work);
+	int ret;
+
+	mutex_lock(&ctx->lock);
+	if (!ctx->active) {
+		mutex_unlock(&ctx->lock);
+		return;
+	}
+
+	dev_info(&ctx->dsi->dev, "ESD detected, reinitializing panel\n");
+	ss_notch_fhd_ea8074_reset(ctx);
+	ret = ss_notch_fhd_ea8074_on(ctx);
+	if (ret < 0)
+		dev_err(&ctx->dsi->dev, "ESD recovery failed: %d\n", ret);
+	mutex_unlock(&ctx->lock);
+}
+
+static irqreturn_t ss_notch_fhd_ea8074_esd_irq(int irq, void *data)
+{
+	struct ss_notch_fhd_ea8074 *ctx = data;
+
+	if (ctx->active)
+		schedule_delayed_work(&ctx->esd_work, msecs_to_jiffies(50));
+
+	return IRQ_HANDLED;
 }
 
 static int ss_notch_fhd_ea8074_on(struct ss_notch_fhd_ea8074 *ctx)
@@ -136,23 +176,29 @@ static int ss_notch_fhd_ea8074_disable(struct drm_panel *panel)
 	struct device *dev = &ctx->dsi->dev;
 	int ret;
 
+	cancel_delayed_work_sync(&ctx->esd_work);
+
+	mutex_lock(&ctx->lock);
+	ctx->active = false;
 	ctx->dsi->mode_flags &= ~MIPI_DSI_MODE_LPM;
 
 	ret = mipi_dsi_dcs_set_display_off(ctx->dsi);
 	if (ret < 0) {
 		dev_err(dev, "Failed to set display off: %d\n", ret);
-		return ret;
+		goto out;
 	}
 	usleep_range(17000, 18000);
 
 	ret = mipi_dsi_dcs_enter_sleep_mode(ctx->dsi);
 	if (ret < 0) {
 		dev_err(dev, "Failed to enter sleep mode: %d\n", ret);
-		return ret;
+		goto out;
 	}
 	msleep(120);
 
-	return 0;
+out:
+	mutex_unlock(&ctx->lock);
+	return ret;
 }
 
 static int ss_notch_fhd_ea8074_prepare(struct drm_panel *panel)
@@ -161,9 +207,12 @@ static int ss_notch_fhd_ea8074_prepare(struct drm_panel *panel)
 	struct device *dev = &ctx->dsi->dev;
 	int ret;
 
+	cancel_delayed_work_sync(&ctx->esd_work);
+
+	mutex_lock(&ctx->lock);
 	ret = regulator_bulk_enable(ARRAY_SIZE(ctx->supplies), ctx->supplies);
 	if (ret < 0)
-		return ret;
+		goto out;
 
 	ss_notch_fhd_ea8074_reset(ctx);
 
@@ -171,10 +220,15 @@ static int ss_notch_fhd_ea8074_prepare(struct drm_panel *panel)
 	if (ret < 0) {
 		dev_err(dev, "Failed to initialize panel: %d\n", ret);
 		gpiod_set_value_cansleep(ctx->reset_gpio, 1);
-		return ret;
+		regulator_bulk_disable(ARRAY_SIZE(ctx->supplies), ctx->supplies);
+		ctx->active = false;
+		goto out;
 	}
+	ctx->active = true;
 
-	return 0;
+out:
+	mutex_unlock(&ctx->lock);
+	return ret;
 }
 
 static int ss_notch_fhd_ea8074_unprepare(struct drm_panel *panel)
@@ -182,6 +236,10 @@ static int ss_notch_fhd_ea8074_unprepare(struct drm_panel *panel)
 	struct ss_notch_fhd_ea8074 *ctx = to_ss_notch_fhd_ea8074(panel);
 	int ret;
 
+	cancel_delayed_work_sync(&ctx->esd_work);
+
+	mutex_lock(&ctx->lock);
+	ctx->active = false;
 	gpiod_set_value_cansleep(ctx->reset_gpio, 1);
 
 	ret = regulator_bulk_disable(ARRAY_SIZE(ctx->supplies), ctx->supplies);
@@ -189,6 +247,7 @@ static int ss_notch_fhd_ea8074_unprepare(struct drm_panel *panel)
 		dev_err(panel->dev, "Failed to disable regulators: %d\n", ret);
 
 	gpiod_set_value_cansleep(ctx->reset_gpio, 1);
+	mutex_unlock(&ctx->lock);
 
 	return 0;
 }
@@ -269,6 +328,26 @@ static int ss_notch_fhd_ea8074_probe(struct mipi_dsi_device *dsi)
 	ctx->dsi = dsi;
 	mipi_dsi_set_drvdata(dsi, ctx);
 
+	mutex_init(&ctx->lock);
+	INIT_DELAYED_WORK(&ctx->esd_work, ss_notch_fhd_ea8074_esd_work);
+
+	ctx->esd_gpio = devm_gpiod_get_optional(dev, "esd", GPIOD_IN);
+	if (IS_ERR(ctx->esd_gpio))
+		return dev_err_probe(dev, PTR_ERR(ctx->esd_gpio),
+				     "Failed to get esd-gpios\n");
+	if (ctx->esd_gpio) {
+		int irq = gpiod_to_irq(ctx->esd_gpio);
+
+		if (irq < 0)
+			return dev_err_probe(dev, irq, "Failed to get ESD IRQ\n");
+		ret = devm_request_threaded_irq(dev, irq, NULL,
+						ss_notch_fhd_ea8074_esd_irq,
+						IRQF_ONESHOT | IRQF_TRIGGER_FALLING,
+						dev_name(dev), ctx);
+		if (ret)
+			return dev_err_probe(dev, ret, "Failed to request ESD IRQ\n");
+	}
+
 	dsi->lanes = 4;
 	dsi->format = MIPI_DSI_FMT_RGB888;
 	dsi->mode_flags = MIPI_DSI_MODE_VIDEO_BURST |
@@ -297,13 +376,12 @@ static void ss_notch_fhd_ea8074_remove(struct mipi_dsi_device *dsi)
 	struct ss_notch_fhd_ea8074 *ctx = mipi_dsi_get_drvdata(dsi);
 	int ret;
 
+	cancel_delayed_work_sync(&ctx->esd_work);
 	ret = mipi_dsi_detach(dsi);
 	if (ret < 0)
 		dev_err(&dsi->dev, "Failed to detach from DSI host: %d\n", ret);
 
 	drm_panel_remove(&ctx->panel);
-
-
 }
 
 static const struct of_device_id ss_notch_fhd_ea8074_of_match[] = {

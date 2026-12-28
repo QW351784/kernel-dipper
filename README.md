@@ -9,6 +9,14 @@ Xiaomi Mi8 (dipper / SDM845) 的 mainline 7.4 编译仓库。
 
 构建方式：GitHub Actions（`ubuntu-24.04` runner）。产物为 `sdm845-xiaomi-mi8-dipper.dtb`。
 
+## 面板 ESD 检测与自动恢复（r39，2026-12-28）
+
+- 下游 `dipper-p0.dtsi` 给 EA8074 面板配置了 ESD 错误中断 `qcom,esd-err-irq-gpio = <&tlmm 52 0x2002>`（低电平触发），主线 `panel-samsung-ea8074.c` 此前完全没有接管该引脚，屏幕受静电冲击/异常掉电后无法自动恢复。
+- 面板驱动新增可选 `esd-gpios` 支持：probe 时以 `GPIOD_IN` 获取并申请 `IRQF_ONESHOT | IRQF_TRIGGER_FALLING` 线程中断；检测到 ESD 后延时 50ms 在 `delayed_work` 中执行面板 reset + 重新下发完整初始化序列（exit sleep、page address、厂商 gamma/电源寄存器、TE、亮度、display on）。驱动新增互斥锁保护 prepare/disable/unprepare 与 ESD 恢复路径，并用 `active` 状态确保只在面板点亮期间恢复；休眠/关闭面板时 `cancel_delayed_work_sync()` 防止误触发。
+- `dts/sdm845-xiaomi-mi8-common.dtsi` 面板节点新增 `esd-gpios = <&tlmm 52 GPIO_ACTIVE_LOW>`，新增 `panel_esd_default` pinctrl（gpio52、function=gpio、input-enable、bias-pull-up），`pinctrl-0` 同时引用 `panel_reset_default` 与 `panel_esd_default`。
+- `scripts/check_dtb.py` 新增 ESD GPIO52 ACTIVE_LOW、`pinctrl-0` 含两状态、`panel-esd-default-state` 节点断言（Goodix 426→429 / FPC 424→427 项）；DTB 节点数 1060→1061，compatible 仍 54。
+- 本版不改内核配置与工作流，可复用 r38 ccache 增量构建（仅面板驱动与 DTB 重编）。
+
 ## 补齐 Android FUSE/fs-verity 与 IPv6 SIT/NET_IP_TUNNEL，并为 OV7251 增加系统休眠（r38，2026-12-28）
 
 - 继续审计 r37 内嵌 `.config` 发现 `FUSE_FS=m`（只出 Image 时等于缺失）、`FS_VERITY` 未启用：r38 改为 `FUSE_FS=y`、`FUSE_PASSTHROUGH=y`、`FS_VERITY=y`、`FS_VERITY_BUILTIN_SIGNATURES=y`，补齐 Android 模拟存储 FUSE、文件级完整性校验与 fs-verity 内建签名验证；同时启用 `IPV6_SIT=y` 后 `NET_IP_TUNNEL` 由 select 自动变为 `=y`（消除 r37 遗留 caveat）。`check_image.py` 强制配置 **353→359 项**。

@@ -272,6 +272,16 @@ def main():
         ck.expect_value(slist(panel, "pinctrl-names") == ["default"],
                         "display panel pinctrl-names=default",
                         str(slist(panel, "pinctrl-names")))
+        esdg = u32s(panel, "esd-gpios")
+        ck.ok(len(esdg) == 3 and esdg[1] == 52 and (esdg[2] & 1) == 1,
+              "display panel esd-gpios=TLMM52 ACTIVE_LOW", str(esdg))
+        ck.expect_value(len(u32s(panel, "pinctrl-0")) == 2,
+                        "display panel pinctrl-0 同时包含 reset(gpio6) 与 ESD(gpio52)",
+                        str(u32s(panel, "pinctrl-0")))
+        ck.ok(ck.find_path("/panel-esd-default-state") is not None or
+              any("panel-esd-default-state" in n["path"] for n in nodes),
+              "display panel ESD pinctrl state 节点存在",
+              "panel-esd-default-state")
         ck.expect_prop(panel, "pinctrl-0")
         ck.expect_prop(panel, "vci-supply")
 
