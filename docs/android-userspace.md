@@ -46,6 +46,16 @@ r37 继续审计 Android 用户态依赖，一次性补齐 46 项并加入 `chec
 | device-mapper/密钥 | `DM_VERITY_FEC=y`、`DM_VERITY_VERIFY_ROOTHASH_SIG=y`、`ENCRYPTED_KEYS=y`、`TRUSTED_KEYS=y`、`DM_ZERO=y`、`DM_MIRROR=y` | dm-verity FEC 恢复、root hash 签名校验、内核密钥环 |
 | 安全加固 | `HARDENED_USERCOPY=y`、`FORTIFY_SOURCE=y`、`SLAB_FREELIST_HARDENED/RANDOM=y`、`SHUFFLE_PAGE_ALLOCATOR=y`、`INIT_ON_ALLOC_DEFAULT_ON=y`、`RANDOMIZE_KSTACK_OFFSET_DEFAULT=y` | Android 推荐内核安全加固 |
 
+## r38 新增：FUSE、fs-verity 与 IPv6 SIT
+
+r38 补齐 Android 存储与完整性校验依赖，并把 r37 的 `NET_IP_TUNNEL` caveat 一并解决（`check_image.py` 353→359 项）：
+
+| 类别 | 配置 | 用途 |
+|---|---|---|
+| 模拟存储 | `FUSE_FS=y`、`FUSE_PASSTHROUGH=y` | Android vold/FUSE 模拟存储（`/sdcard`、`/storage/emulated`）与 passthrough 加速；此前为 `=m`，只出 Image 时不可用 |
+| 文件完整性 | `FS_VERITY=y`、`FS_VERITY_BUILTIN_SIGNATURES=y` | ext4/f2fs 文件级 fs-verity（APK/APEX 只读完整性校验）及内建 PKCS#7 签名验证 |
+| IPv6 隧道 | `IPV6_SIT=y`、`NET_IP_TUNNEL=y` | SIT/6to4 兼容隧道；`NET_IP_TUNNEL` 为无 prompt 的 select 符号，由 `IPV6_SIT=y` 自动置为 `=y` |
+
 ## 实机检查（r35 增补）
 
 - `/proc/pressure/cpu|memory|io` 是否存在并持续更新；`/proc/swaps` 与 `/sys/block/zram0/{disksize,comp_algorithm,mm_stat}`。
@@ -53,6 +63,7 @@ r37 继续审计 Android 用户态依赖，一次性补齐 46 项并加入 `chec
 - 插 OTG U 盘/键鼠/网卡后，`/sys/bus/usb/devices/*`、`/sys/class/udc/*/state`、`dmesg | grep -E 'usb|uas|exfat|ntfs'` 是否有枚举记录。
 - `scripts/collect-dipper-diag.sh` 已自动采集以上内容。
 - r37 新增采集：`ip rule show` / `ip -6 rule show`、`/sys/power/autosleep`、`/sys/power/wakeup_count`、`/sys/power/wake_lock`、`hciconfig -a`/`btmgmt info`/`/sys/class/bluetooth/hci*`，以及 `dmesg` 中 `bluetooth|hci0|btqca|PM: suspend|tas2557|bu63164|bu64753|imx363|s5k3t1|tmd2725` 过滤。
+- r38 新增采集：`media-ctl -p`/`v4l2-ctl --list-devices`/v4l-subdev 枚举、`iio_info` 与 IIO `buffer/enable`、`amixer -c 0 controls`、TAS2557/WCD934x/SoundWire 日志过滤；`check_dtb.py` 增加 OV7251 供电/时钟/链路频率断言。
 
 ## 关键注意点
 

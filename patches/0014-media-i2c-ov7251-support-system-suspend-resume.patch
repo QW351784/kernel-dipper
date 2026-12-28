@@ -1,0 +1,23 @@
+--- a/drivers/media/i2c/ov7251.c
++++ b/drivers/media/i2c/ov7251.c
+@@ -1791,9 +1791,8 @@
+ 	pm_runtime_set_suspended(ov7251->dev);
+ }
+ 
+-static const struct dev_pm_ops ov7251_pm_ops = {
+-	SET_RUNTIME_PM_OPS(ov7251_set_power_off, ov7251_set_power_on, NULL)
+-};
++static DEFINE_RUNTIME_DEV_PM_OPS(ov7251_pm_ops, ov7251_set_power_off,
++				  ov7251_set_power_on, NULL);
+ 
+ static const struct of_device_id ov7251_of_match[] = {
+ 	{ .compatible = "ovti,ov7251" },
+@@ -1812,7 +1811,7 @@
+ 		.of_match_table = ov7251_of_match,
+ 		.acpi_match_table = ov7251_acpi_match,
+ 		.name  = "ov7251",
+-		.pm = &ov7251_pm_ops,
++		.pm = pm_ptr(&ov7251_pm_ops),
+ 	},
+ 	.probe = ov7251_probe,
+ 	.remove = ov7251_remove,

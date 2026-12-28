@@ -9,6 +9,14 @@ Xiaomi Mi8 (dipper / SDM845) 的 mainline 7.4 编译仓库。
 
 构建方式：GitHub Actions（`ubuntu-24.04` runner）。产物为 `sdm845-xiaomi-mi8-dipper.dtb`。
 
+## 补齐 Android FUSE/fs-verity 与 IPv6 SIT/NET_IP_TUNNEL，并为 OV7251 增加系统休眠（r38，2026-12-28）
+
+- 继续审计 r37 内嵌 `.config` 发现 `FUSE_FS=m`（只出 Image 时等于缺失）、`FS_VERITY` 未启用：r38 改为 `FUSE_FS=y`、`FUSE_PASSTHROUGH=y`、`FS_VERITY=y`、`FS_VERITY_BUILTIN_SIGNATURES=y`，补齐 Android 模拟存储 FUSE、文件级完整性校验与 fs-verity 内建签名验证；同时启用 `IPV6_SIT=y` 后 `NET_IP_TUNNEL` 由 select 自动变为 `=y`（消除 r37 遗留 caveat）。`check_image.py` 强制配置 **353→359 项**。
+- 新增 `patches/0014-media-i2c-ov7251-support-system-suspend-resume.patch`：把主线 OV7251 IR 摄像头驱动的 `SET_RUNTIME_PM_OPS` 改为 `DEFINE_RUNTIME_DEV_PM_OPS` + `pm_ptr`，使系统休眠时通过 `pm_runtime_force_suspend()` 真正断电、唤醒恢复，与 IMX363/S5K3M3/S5K3T1 对齐。
+- `scripts/check_dtb.py` 增加 OV7251 三路供电（`vdddo/vddd/vdda-supply`）、`xclk=24MHz` 与 `link-frequencies` 含 240MHz 断言（Goodix 426 / FPC 424 项）。
+- `scripts/collect-dipper-diag.sh` 增补 `media-ctl -p`、`v4l2-ctl --list-devices`、v4l-subdev 枚举、IIO `buffer/enable`/`iio_info`、`amixer controls` 与 TAS2557/WCD934x/SoundWire 日志采集，方便刷机后一次定位相机/传感器/音频问题。
+- 本版不改 DTS，节点数仍 1060、compatible 仍 54。
+
 ## 补齐 Android 策略路由/蓝牙 LE/PAN/自动休眠与相机/音频系统休眠（r37，2026-12-27）
 
 - 继续审计 r36 内嵌 `.config` 发现 Android 关键基础配置仍缺失：`IP_ADVANCED_ROUTER/IP_MULTIPLE_TABLES/IPV6_MULTIPLE_TABLES`（netd 策略路由/多网络/VPN 必需）、`BT_LE/RFCOMM/BNEP/HIDP`（BLE、蓝牙网络共享/HID）、`PM_AUTOSLEEP/PM_USERSPACE_AUTOSLEEP`（Android 自动休眠/wakeup_count）、`NL80211_TESTMODE`、`NETFILTER_XTABLES_COMPAT`、`BRIDGE_NF_EBTABLES(_LEGACY)`、`VLAN_8021Q/QRTR_TUN`、`DM_VERITY_FEC/DM_VERITY_VERIFY_ROOTHASH_SIG/ENCRYPTED_KEYS/TRUSTED_KEYS` 以及 Android 推荐的 `HARDENED_USERCOPY/FORTIFY_SOURCE/SLAB_FREELIST_*` 等加固项。r37 一次性补齐 46 项改为 `=y`，`check_image.py` 强制断言 307→353 项（`NET_IP_TUNNEL` 是无 prompt 的 select 项，当前被 `IPV6_SIT=m` 带成 `=m`，不列入强制断言；其余 46 项全部 `=y`）。

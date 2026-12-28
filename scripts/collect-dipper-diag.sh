@@ -66,6 +66,12 @@ for v in /sys/class/video4linux/video*; do
 	[ -d "$v" ] || continue
 	echo "$v: $(cat "$v/name" 2>/dev/null)"
 done
+command -v media-ctl >/dev/null 2>&1 && media-ctl -p 2>/dev/null || true
+command -v v4l2-ctl >/dev/null 2>&1 && v4l2-ctl --list-devices 2>/dev/null || true
+for s in /sys/class/video4linux/v4l-subdev*; do
+	[ -d "$s" ] || continue
+	echo "$s: $(cat "$s/name" 2>/dev/null)"
+done
 
 echo
 echo "===== i2c / spi devices ====="
@@ -86,10 +92,11 @@ echo "===== IIO sensors ====="
 for d in /sys/bus/iio/devices/iio:device*; do
 	[ -d "$d" ] || continue
 	echo "--- $d ---"
-	for f in name sampling_frequency in_accel_x_raw in_anglvel_x_raw in_magn_x_raw in_pressure_input in_illuminance_input in_proximity_nearlevel; do
+	for f in name sampling_frequency in_accel_x_raw in_anglvel_x_raw in_magn_x_raw in_pressure_input in_illuminance_input in_proximity_nearlevel buffer/enable; do
 		[ -r "$d/$f" ] && echo "$f: $(cat "$d/$f" 2>/dev/null)"
 	done
 done
+command -v iio_info >/dev/null 2>&1 && iio_info 2>/dev/null | head -n 120 || true
 
 echo
 echo "===== thermal ====="
@@ -226,6 +233,8 @@ for c in /sys/class/sound/card*; do
 	echo "--- $c ---"
 	ls -l "$c" 2>/dev/null | head -40
 done
+command -v amixer >/dev/null 2>&1 && amixer -c 0 controls 2>/dev/null | head -n 80 || true
+dmesg 2>/dev/null | grep -Ei 'tas2557|wcd934|soundwire|slimbus|q6voice|q6afe|q6asm' | tail -n 80 || true
 
 echo
 echo "===== input / fingerprint ====="

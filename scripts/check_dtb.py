@@ -375,6 +375,16 @@ def main():
     ck.ok(ov_ep is not None and u32s(ov_ep, "data-lanes") == [0],
           "ov7251 sensor endpoint data-lanes=[0]",
           str(u32s(ov_ep, "data-lanes")) if ov_ep else "未找到")
+    for prop in ("vdddo-supply", "vddd-supply", "vdda-supply"):
+        ck.expect_prop(ov, prop)
+    ck.ok(ov is not None and sval(ov, "clock-names") == "xclk" and
+          u32s(ov, "assigned-clock-rates") == [24000000],
+          "ov7251 xclk=24MHz",
+          f"clock-names={sval(ov, 'clock-names') if ov else '-'} rates={u32s(ov, 'assigned-clock-rates') if ov else '-'}")
+    lf = u32s(ov_ep, "link-frequencies") if ov_ep else []
+    ck.ok(bool(lf) and lf[-1] == 240000000,
+          "ov7251 link-frequencies 含 240MHz",
+          str(lf) if ov_ep else "未找到")
     for compat, bus, addr in [("sony,imx363", 0, 0x1a),
                               ("samsung,s5k3t1", 0, 0x2d),
                               ("samsung,s5k3m3", 1, 0x10)]:
