@@ -9,6 +9,13 @@ Xiaomi Mi8 (dipper / SDM845) 的 mainline 7.4 编译仓库。
 
 构建方式：GitHub Actions（`ubuntu-24.04` runner）。产物为 `sdm845-xiaomi-mi8-dipper.dtb`。
 
+## 补齐 Android ebtables/xtables 防火墙与连接跟踪 helper、编码/USB HID 配置（r41，2026-12-29）
+
+- 对照下游 `dipper_user_defconfig` 与 7.4 主线 Kconfig 逐项审计发现：r37 虽然启用了 `BRIDGE_NF_EBTABLES(_LEGACY)`，但其下的 ebtables 表/匹配/目标全部为 `=n`（`BRIDGE_EBT_BROUTE`、`T_FILTER`、`T_NAT`、`ARP/IP/IP6/VLAN`、`DNAT/SNAT/REDIRECT`、`LOG/NFLOG` 等 20 项），Android 热点/网络共享走 ebtables 时会直接缺表；iptables 侧也缺少 `connlimit`、`connmark` 匹配、`dscp/esp/helper/iprange/length/mac/pkttype/quota` 匹配、`CLASSIFY/SECMARK/CONNSECMARK/TEE/TRACE` 目标与 IPv4/IPv6 `ah/ecn/rpfilter/ttl` 匹配，部分 VPN/热点 NAT 规则会报错。本版一次性全部改为 `=y`（共 21 项 xtables/IP 匹配与目标、20 项 ebtables 表）。
+- 补齐网络地址转换/连接跟踪 helper 为内建：`NF_CONNTRACK_FTP/IRC/NETBIOS_NS/PPTP/SANE/TFTP/H323/AMANDA/SIP` 与 `NF_CONNTRACK_SECMARK`（对应 `NF_NAT_*` 按 Kconfig 默认自动内建），覆盖 Android tethering NAT helper、SIP/PPTP/TFTP 等常见场景。
+- 补齐加密/IPv6/编码/输入与设备映射基础：`CRYPTO_MD5=y`（原为 `=m`，只出 Image 等于缺失，影响 HMAC-MD5 IPsec/旧式认证）、`CRYPTO_XCBC=y`、`CRYPTO_NULL=y`、`IPV6_ROUTER_PREF=y`、`IPV6_SUBTREES=y`、`NLS_UTF8=y`、`NLS_CODEPAGE_936=y`、`NLS_CODEPAGE_950=y`、`UHID=y`（Android 蓝牙 HID Device/用户态 HID）、`DM_UEVENT=y`（dm-verity/dm-crypt 事件上报）。
+- `scripts/check_image.py` 将以上 61 个新配置全部加入强制断言（363→424 项），工作流显式启用并纳入配置确认输出；配置变更触发完整重编（ccache 复用未改文件，预计仍约 30–35 分钟）。
+
 ## EA8074 面板改用 MIPI DCS 亮度控制，禁用空载 PMI8998 WLED（r40，2026-12-29）
 
 - 审计下游 `dipper-p0.dtsi` 与社区 dipper 补丁发现：Mi 8 的 Samsung EA8074 AMOLED 面板使用 `bl_ctrl_dcs` 亮度控制（0–1023，面板侧最小有效档位 2），而 PMI8998 WLED 在本板没有接 LED 灯串（社区补丁明确要求保持 disabled）；此前主线 DTS 却把 `backlight = <&pmi8998_wled>` 并启用 WLED，面板驱动 `panel-samsung-ea8074.c` 也没有任何 DCS 亮度更新回调，只初始化时固定写 `0x0000`，导致用户态背光节点不工作/亮度无法调节。

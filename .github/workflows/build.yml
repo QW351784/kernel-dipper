@@ -358,6 +358,67 @@ jobs:
             --enable NETFILTER_XT_MATCH_TIME \
             --enable NETFILTER_XT_TARGET_AUDIT \
             --enable NETFILTER_XT_TARGET_TPROXY \
+            --enable NETFILTER_XT_MATCH_CONNLIMIT \
+            --enable NETFILTER_XT_MATCH_CONNMARK \
+            --enable NETFILTER_XT_MATCH_DSCP \
+            --enable NETFILTER_XT_MATCH_ESP \
+            --enable NETFILTER_XT_MATCH_HELPER \
+            --enable NETFILTER_XT_MATCH_IPRANGE \
+            --enable NETFILTER_XT_MATCH_LENGTH \
+            --enable NETFILTER_XT_MATCH_MAC \
+            --enable NETFILTER_XT_MATCH_PKTTYPE \
+            --enable NETFILTER_XT_MATCH_QUOTA \
+            --enable NETFILTER_XT_TARGET_CLASSIFY \
+            --enable NF_CONNTRACK_SECMARK \
+            --enable NETFILTER_XT_TARGET_CONNSECMARK \
+            --enable NETFILTER_XT_TARGET_SECMARK \
+            --enable NETFILTER_XT_TARGET_TEE \
+            --enable NETFILTER_XT_TARGET_TRACE \
+            --enable IP_NF_MATCH_AH \
+            --enable IP_NF_MATCH_ECN \
+            --enable IP_NF_MATCH_RPFILTER \
+            --enable IP_NF_MATCH_TTL \
+            --enable IP6_NF_MATCH_AH \
+            --enable IP6_NF_MATCH_RPFILTER \
+            --enable NF_CONNTRACK_FTP \
+            --enable NF_CONNTRACK_IRC \
+            --enable NF_CONNTRACK_NETBIOS_NS \
+            --enable NF_CONNTRACK_PPTP \
+            --enable NF_CONNTRACK_SANE \
+            --enable NF_CONNTRACK_TFTP \
+            --enable NF_CONNTRACK_H323 \
+            --enable NF_CONNTRACK_AMANDA \
+            --enable NF_CONNTRACK_SIP \
+            --enable BRIDGE_EBT_BROUTE \
+            --enable BRIDGE_EBT_T_FILTER \
+            --enable BRIDGE_EBT_T_NAT \
+            --enable BRIDGE_EBT_802_3 \
+            --enable BRIDGE_EBT_AMONG \
+            --enable BRIDGE_EBT_ARP \
+            --enable BRIDGE_EBT_IP \
+            --enable BRIDGE_EBT_IP6 \
+            --enable BRIDGE_EBT_LIMIT \
+            --enable BRIDGE_EBT_MARK \
+            --enable BRIDGE_EBT_PKTTYPE \
+            --enable BRIDGE_EBT_STP \
+            --enable BRIDGE_EBT_VLAN \
+            --enable BRIDGE_EBT_ARPREPLY \
+            --enable BRIDGE_EBT_DNAT \
+            --enable BRIDGE_EBT_MARK_T \
+            --enable BRIDGE_EBT_REDIRECT \
+            --enable BRIDGE_EBT_SNAT \
+            --enable BRIDGE_EBT_LOG \
+            --enable BRIDGE_EBT_NFLOG \
+            --enable CRYPTO_MD5 \
+            --enable CRYPTO_XCBC \
+            --enable CRYPTO_NULL \
+            --enable NLS_UTF8 \
+            --enable NLS_CODEPAGE_936 \
+            --enable NLS_CODEPAGE_950 \
+            --enable UHID \
+            --enable DM_UEVENT \
+            --enable IPV6_ROUTER_PREF \
+            --enable IPV6_SUBTREES \
             --enable XFRM_USER \
             --enable XFRM_INTERFACE \
             --enable NET_KEY \
