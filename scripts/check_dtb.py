@@ -284,6 +284,13 @@ def main():
               "panel-esd-default-state")
         ck.expect_prop(panel, "pinctrl-0")
         ck.expect_prop(panel, "vci-supply")
+        ck.ok("backlight" not in panel["props"],
+              "display panel 无外部 backlight phandle（使用 DCS 亮度 0..1023）",
+              str(slist(panel, "backlight")))
+        wled = ck.find_compat("qcom,pmi8998-wled")
+        ck.ok(wled is not None and status(wled) == "disabled",
+              "pmi8998_wled status=disabled（本板无 WLED 灯串）",
+              (wled["path"] + " " + status(wled)) if wled else "未找到")
 
     # 6. NFC：PN553
     n = ck.expect_node("nfc", compat="nxp,nxp-nci-i2c")

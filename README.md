@@ -9,6 +9,14 @@ Xiaomi Mi8 (dipper / SDM845) 的 mainline 7.4 编译仓库。
 
 构建方式：GitHub Actions（`ubuntu-24.04` runner）。产物为 `sdm845-xiaomi-mi8-dipper.dtb`。
 
+## EA8074 面板改用 MIPI DCS 亮度控制，禁用空载 PMI8998 WLED（r40，2026-12-29）
+
+- 审计下游 `dipper-p0.dtsi` 与社区 dipper 补丁发现：Mi 8 的 Samsung EA8074 AMOLED 面板使用 `bl_ctrl_dcs` 亮度控制（0–1023，面板侧最小有效档位 2），而 PMI8998 WLED 在本板没有接 LED 灯串（社区补丁明确要求保持 disabled）；此前主线 DTS 却把 `backlight = <&pmi8998_wled>` 并启用 WLED，面板驱动 `panel-samsung-ea8074.c` 也没有任何 DCS 亮度更新回调，只初始化时固定写 `0x0000`，导致用户态背光节点不工作/亮度无法调节。
+- 面板驱动新增内建 DCS 背光设备（`devm_backlight_device_register`，name 为 DSI 设备名 `ae94000.dsi.0`，`max_brightness=1023`，默认 1023）：`update_status` 通过 `mipi_dsi_dcs_set_display_brightness()`（DCS 0x51）下发亮度，非零值下限钳制到 2；`get_brightness` 通过 `mipi_dsi_dcs_get_display_brightness()` 回读；与 prepare/disable/ESD 恢复共用 `ctx->lock` 并检查 `active` 状态，面板未点亮时不下发 DCS 命令。若 DT 保留了外部 `backlight` phandle 仍优先兼容使用。
+- 面板初始化 `_on()` 不再固定写 0，而是读取当前背光属性（准备阶段被 blank 时为 0，随后 `drm_panel_enable()` 的 `backlight_enable()` 会下发已保存亮度；ESD 重初始化时直接恢复当前亮度，避免恢复后黑屏）；`drm_panel_disable()` 先经 `backlight_disable()` 发 0 再关面板。
+- `dts/sdm845-xiaomi-mi8-common.dtsi` 移除面板 `backlight = <&pmi8998_wled>`，把 `&pmi8998_wled` 改为 `status = "disabled"` 并注明无灯串；`scripts/check_dtb.py` 新增面板无外部 backlight phandle、`pmi8998_wled` status=disabled 断言（Goodix/FPC 各 +2 项）。
+- `scripts/check_image.py` 新增强制断言 `DRM_PANEL_SAMSUNG_EA8074`、`BACKLIGHT_CLASS_DEVICE`、`SCSI_UFS_CRYPTO`、`QCOM_INLINE_CRYPTO_ENGINE`（359→363 项）；构建工作流中面板 Kconfig 依赖补上 `BACKLIGHT_CLASS_DEVICE`。本版不改内嵌 `.config`，复用 r39 ccache 增量构建。
+
 ## 面板 ESD 检测与自动恢复（r39，2026-12-28）
 
 - 下游 `dipper-p0.dtsi` 给 EA8074 面板配置了 ESD 错误中断 `qcom,esd-err-irq-gpio = <&tlmm 52 0x2002>`（低电平触发），主线 `panel-samsung-ea8074.c` 此前完全没有接管该引脚，屏幕受静电冲击/异常掉电后无法自动恢复。

@@ -3,6 +3,7 @@
 // Generated with linux-mdss-dsi-panel-driver-generator from vendor device tree:
 // Copyright (c) 2022, The Linux Foundation. All rights reserved.
 
+#include <linux/backlight.h>
 #include <linux/delay.h>
 #include <linux/gpio/consumer.h>
 #include <linux/interrupt.h>
@@ -51,6 +52,50 @@ struct ss_notch_fhd_ea8074 *to_ss_notch_fhd_ea8074(struct drm_panel *panel)
 {
 	return container_of(panel, struct ss_notch_fhd_ea8074, panel);
 }
+
+static int ss_notch_fhd_ea8074_bl_update_status(struct backlight_device *bl)
+{
+	struct ss_notch_fhd_ea8074 *ctx = bl_get_data(bl);
+	u16 brightness = backlight_get_brightness(bl);
+	int ret;
+
+	if (brightness && brightness < 2)
+		brightness = 2;
+
+	mutex_lock(&ctx->lock);
+	if (!ctx->active) {
+		mutex_unlock(&ctx->lock);
+		return 0;
+	}
+	ret = mipi_dsi_dcs_set_display_brightness(ctx->dsi, brightness);
+	mutex_unlock(&ctx->lock);
+
+	return ret;
+}
+
+static int ss_notch_fhd_ea8074_bl_get_brightness(struct backlight_device *bl)
+{
+	struct ss_notch_fhd_ea8074 *ctx = bl_get_data(bl);
+	u16 brightness;
+	int ret;
+
+	mutex_lock(&ctx->lock);
+	if (!ctx->active) {
+		mutex_unlock(&ctx->lock);
+		return bl->props.brightness;
+	}
+	ret = mipi_dsi_dcs_get_display_brightness(ctx->dsi, &brightness);
+	mutex_unlock(&ctx->lock);
+	if (ret < 0)
+		return ret;
+
+	return brightness & 0x3ff;
+}
+
+static const struct backlight_ops ss_notch_fhd_ea8074_bl_ops = {
+	.update_status = ss_notch_fhd_ea8074_bl_update_status,
+	.get_brightness = ss_notch_fhd_ea8074_bl_get_brightness,
+};
 
 #define dsi_dcs_write_seq(dsi, seq...) do {				\
 		static const u8 d[] = { seq };				\
@@ -106,6 +151,7 @@ static int ss_notch_fhd_ea8074_on(struct ss_notch_fhd_ea8074 *ctx)
 {
 	struct mipi_dsi_device *dsi = ctx->dsi;
 	struct device *dev = &dsi->dev;
+	u16 brightness = 0;
 	int ret;
 
 	ret = mipi_dsi_dcs_exit_sleep_mode(dsi);
@@ -151,7 +197,11 @@ static int ss_notch_fhd_ea8074_on(struct ss_notch_fhd_ea8074 *ctx)
 		return ret;
 	}
 
-	ret = mipi_dsi_dcs_set_display_brightness(dsi, 0x0000);
+	if (ctx->panel.backlight)
+		brightness = backlight_get_brightness(ctx->panel.backlight);
+	if (brightness && brightness < 2)
+		brightness = 2;
+	ret = mipi_dsi_dcs_set_display_brightness(dsi, brightness);
 	if (ret < 0) {
 		dev_err(dev, "Failed to set display brightness: %d\n", ret);
 		return ret;
@@ -358,6 +408,21 @@ static int ss_notch_fhd_ea8074_probe(struct mipi_dsi_device *dsi)
 	ret = drm_panel_of_backlight(&ctx->panel);
 	if (ret)
 		return dev_err_probe(dev, ret, "Failed to get backlight\n");
+
+	if (!ctx->panel.backlight) {
+		const struct backlight_properties props = {
+			.type = BACKLIGHT_RAW,
+			.brightness = 1023,
+			.max_brightness = 1023,
+		};
+
+		ctx->panel.backlight = devm_backlight_device_register(
+			dev, dev_name(dev), dev, ctx,
+			&ss_notch_fhd_ea8074_bl_ops, &props);
+		if (IS_ERR(ctx->panel.backlight))
+			return dev_err_probe(dev, PTR_ERR(ctx->panel.backlight),
+					     "Failed to register DCS backlight\n");
+	}
 
 	drm_panel_add(&ctx->panel);
 

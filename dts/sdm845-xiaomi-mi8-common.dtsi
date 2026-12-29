@@ -1255,7 +1255,7 @@
 		vddpos-supply = <&lab>;
 		vddneg-supply = <&ibb>;
 
-		backlight = <&pmi8998_wled>;
+		/* EA8074 AMOLED uses MIPI DCS brightness (0..1023) via panel driver */
 		reset-gpios = <&tlmm 6 GPIO_ACTIVE_LOW>;
 		esd-gpios = <&tlmm 52 GPIO_ACTIVE_LOW>;
 		pinctrl-names = "default";
@@ -1720,15 +1720,13 @@
 	};
 };
 
+/*
+ * Mi 8 (dipper) uses a Samsung EA8074 AMOLED panel with MIPI DCS brightness
+ * control (0..1023, implemented in panel-samsung-ea8074.c). The PMI8998 WLED
+ * has no LED string wired to it on this board, so do not bind it as backlight.
+ */
 &pmi8998_wled {
-	status = "okay";
-	qcom,current-boost-limit = <970>;
-	qcom,ovp-millivolt = <29600>;
-	qcom,current-limit-microamp = <20000>;
-	qcom,num-strings = <2>;
-	qcom,switching-freq = <600>;
-	qcom,external-pfet;
-	qcom,cabc;
+	status = "disabled";
 };
 
 // REVIEW(Krey): Taken from beryllium, unsure if it's correct as equuleus support Quick Charge 4.0 where beryllium only Quick Charge 3.0

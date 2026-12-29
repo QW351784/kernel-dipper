@@ -81,7 +81,7 @@ jobs:
                 drivers/android/dbitmap.h kernel/drivers/android/
           cp -v drivers/gpu/drm/panel/panel-samsung-ea8074.c kernel/drivers/gpu/drm/panel/
           grep -q "config DRM_PANEL_SAMSUNG_EA8074" kernel/drivers/gpu/drm/panel/Kconfig || \
-            printf '\nconfig DRM_PANEL_SAMSUNG_EA8074\n\ttristate "Samsung EA8074 MIPI-DSI panel"\n\tdepends on DRM\n\thelp\n\t  Samsung EA8074 AMOLED panel, used on Xiaomi Mi 8 (dipper).\n' >> kernel/drivers/gpu/drm/panel/Kconfig
+            printf '\nconfig DRM_PANEL_SAMSUNG_EA8074\n\ttristate "Samsung EA8074 MIPI-DSI panel"\n\tdepends on DRM && BACKLIGHT_CLASS_DEVICE\n\thelp\n\t  Samsung EA8074 AMOLED panel, used on Xiaomi Mi 8 (dipper).\n' >> kernel/drivers/gpu/drm/panel/Kconfig
           grep -q "DRM_PANEL_SAMSUNG_EA8074" kernel/drivers/gpu/drm/panel/Makefile || \
             echo 'obj-$(CONFIG_DRM_PANEL_SAMSUNG_EA8074) += panel-samsung-ea8074.o' >> kernel/drivers/gpu/drm/panel/Makefile
           # 外放：TAS2557（主线没有；用 taygoth/dipper-mainline-port 的
