@@ -418,7 +418,13 @@ jobs:
             --enable UHID \
             --enable DM_UEVENT \
             --enable IPV6_ROUTER_PREF \
+            --enable IPV6_ROUTE_INFO \
             --enable IPV6_SUBTREES \
+            --enable ARMV8_DEPRECATED \
+            --enable SWP_EMULATION \
+            --enable SETEND_EMULATION \
+            --enable CP15_BARRIER_EMULATION \
+            --enable INPUT_UINPUT \
             --enable XFRM_USER \
             --enable XFRM_INTERFACE \
             --enable NET_KEY \

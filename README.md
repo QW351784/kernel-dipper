@@ -9,6 +9,12 @@ Xiaomi Mi8 (dipper / SDM845) 的 mainline 7.4 编译仓库。
 
 构建方式：GitHub Actions（`ubuntu-24.04` runner）。产物为 `sdm845-xiaomi-mi8-dipper.dtb`。
 
+## 补齐 32 位应用旧指令模拟、IPv6 Route Information 与 uinput（r42，2026-12-29）
+
+- 对照下游 defconfig 剩余项：Android 仍有大量 32 位应用，主线默认 `ARMV8_DEPRECATED=n` 会让 SWP/SWPB、SETEND、CP15 barrier 等旧指令直接触发 SIGILL；本版启用 `ARMV8_DEPRECATED=y`、`SWP_EMULATION=y`、`SETEND_EMULATION=y`、`CP15_BARRIER_EMULATION=y`（运行时仍受 `abi.swp`/`abi.setend` sysctl 控制，不影响 64 位与默认安全策略）。
+- 启用 `IPV6_ROUTE_INFO=y`（配合 r41 的 `IPV6_ROUTER_PREF` 解析路由器通告中的路由信息）与 `INPUT_UINPUT=y`（用户态虚拟输入设备，便于外设/自动化/兼容层）。
+- `scripts/check_image.py` 强制配置 424→430 项。
+
 ## 补齐 Android ebtables/xtables 防火墙与连接跟踪 helper、编码/USB HID 配置（r41，2026-12-29）
 
 - 对照下游 `dipper_user_defconfig` 与 7.4 主线 Kconfig 逐项审计发现：r37 虽然启用了 `BRIDGE_NF_EBTABLES(_LEGACY)`，但其下的 ebtables 表/匹配/目标全部为 `=n`（`BRIDGE_EBT_BROUTE`、`T_FILTER`、`T_NAT`、`ARP/IP/IP6/VLAN`、`DNAT/SNAT/REDIRECT`、`LOG/NFLOG` 等 20 项），Android 热点/网络共享走 ebtables 时会直接缺表；iptables 侧也缺少 `connlimit`、`connmark` 匹配、`dscp/esp/helper/iprange/length/mac/pkttype/quota` 匹配、`CLASSIFY/SECMARK/CONNSECMARK/TEE/TRACE` 目标与 IPv4/IPv6 `ah/ecn/rpfilter/ttl` 匹配，部分 VPN/热点 NAT 规则会报错。本版一次性全部改为 `=y`（共 21 项 xtables/IP 匹配与目标、20 项 ebtables 表）。
