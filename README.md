@@ -9,6 +9,17 @@ Xiaomi Mi8 (dipper / SDM845) 的 mainline 7.4 编译仓库。
 
 构建方式：GitHub Actions（`ubuntu-24.04` runner）。产物为 `sdm845-xiaomi-mi8-dipper.dtb`。
 
+## 回移 ACK/GKI Android 特性（r43，2026-12-30）
+
+- 参考 `aosp-mirror/kernel_common` 的 `android17-6.18` 分支，把 mainline 7.4 缺失的 Android Common Kernel/GKI 关键接口层回移到本内核：
+  - **Android vendor hooks**：新增 `drivers/android/vendor_hooks.c`、`include/linux/android_kabi.h`、`include/linux/android_vendor.h`，以及 29 个 `include/trace/hooks/*.h`（事件定义在 `include/trace/events/android_hooks_*.h`，使用独立 `TRACE_SYSTEM=android_hooks_<name>` 避免与主线 signal/avc 等 trace 系统重名）。在 `kernel/tracepoint.c` 实现 `android_rvh_probe_register()`（`ANDROID_VENDOR_HOOKS`，`EXPORT_SYMBOL_GPL`），并在 8 个核心文件接入 11 个调用点：`do_send_sig_info`、cgroup attach、timer calc_index、remoteproc recovery、prctl finished、SELinux AVC 4 个节点操作、file_open 检查、cpufreq online。
+  - **KABI/OEM 预留**：启用 `ANDROID_KABI_RESERVE=y`、`ANDROID_VENDOR_OEM_DATA=y`，提供 `ANDROID_KABI_*` 与 `ANDROID_VENDOR_DATA`/`ANDROID_OEM_DATA` 宏。
+  - **zram Android 进程写回 ioctl**：回移 `include/uapi/linux/zram_ioctl.h`，新增 `patches/0017-zram-add-android-process-writeback-ioctl.patch`（`ZRAM_ANDROID_IOCTL`，依赖 `ZRAM_WRITEBACK`）：按 pidfd 定位进程 VMA/PTE，用 7.4 的 `softleaf_from_pte()`/`softleaf_is_swap()` 与 `walk_page_range()`、`get_swap_device()` 扫描 swap 项，调用 7.4 zram 的 `init_pp_ctl()`/`scan_slots_for_writeback()`/`init_wb_ctl()`/`zram_writeback_slots()` 完成进程页写回；接口要求 `CAP_SYS_NICE` 并持 `zram->dev_lock` 写锁。
+  - **USB configfs uevent**：新增 `patches/0016-usb-gadget-add-android-configfs-uevent.patch`（`ANDROID_USB_CONFIGFS_UEVENT`）：创建 `/sys/class/android_usb/android0/state` 并在 composite 关键状态变化时向用户态发送 `USB_STATE=CONNECTED/CONFIGURED/DISCONNECTED` uevent。
+  - **GKI 风格配置**：启用 `ANDROID_VENDOR_HOOKS/KABI_RESERVE/VENDOR_OEM_DATA/USB_CONFIGFS_UEVENT`、`ZRAM_ANDROID_IOCTL`、`KPROBES`、`KPROBE_EVENTS`、`FTRACE`、`TRACING`、`TRACEPOINTS`、`BPF_LSM`、`BPF_JIT_ALWAYS_ON`、`BPF_EVENTS`、`SECURITY_LANDLOCK`、`SECURITY_SAFESETID`，并把 `UCLAMP_BUCKETS_COUNT` 从 5 调到 GKI 常用的 20。
+- 校验：`scripts/check_image.py` 强制配置 430→445 项，并新增 8 个 ACK/GKI 符号字符串（`android_usb`、`android_vh_*`、`android_rvh_*`）与 `UCLAMP_BUCKETS_COUNT=20` 断言；r43 CI run `52773470980` success，`check_image` 445 configs / 54 compat / 8 ack/gki strings / 1061 dtb nodes `unmatched=0 failed=0`，Goodix 431 / FPC 429 项通过；Image 95,775,232 字节，两份 DTB 各 132,285 字节。
+- **范围说明**：r43 是“ACK/GKI 关键特性与接口层回移”，不是官方 GKI KMI 认证内核（mainline 7.4 没有对应 ACK KMI 分支，且无 vendor 模块/BSP 配套）。暂未纳入：`SCHED_CLASS_EXT`（依赖 `DEBUG_INFO_BTF`，当前未启用）、`ANDROID_DEBUG_KINFO`（小米8 DTS 无 `google,debug-kinfo` reserved-memory 节点）、`RT_SOFTIRQ_AWARE_SCHED`（7.4 无对应配置符号）；vendor hooks 基础设施和 29 组 hook 已编入 Image，调用点首批接入上述 11 处。
+
 ## 补齐 32 位应用旧指令模拟、IPv6 Route Information 与 uinput（r42，2026-12-29）
 
 - 对照下游 defconfig 剩余项：Android 仍有大量 32 位应用，主线默认 `ARMV8_DEPRECATED=n` 会让 SWP/SWPB、SETEND、CP15 barrier 等旧指令直接触发 SIGILL；本版启用 `ARMV8_DEPRECATED=y`、`SWP_EMULATION=y`、`SETEND_EMULATION=y`、`CP15_BARRIER_EMULATION=y`（运行时仍受 `abi.swp`/`abi.setend` sysctl 控制，不影响 64 位与默认安全策略）。
@@ -237,7 +248,7 @@ Xiaomi Mi8 (dipper / SDM845) 的 mainline 7.4 编译仓库。
 - 基础内核从 `v7.3.10` 升到 Linux mainline `v7.4`，`LOCALVERSION` 改为 `-MI8-7400`，CI 产物名 `mi8-7400-Image`。
 - 7.4 主线移除了 C Binder（`ANDROID_BINDER_IPC` / `ANDROID_BINDERFS`），只保留 Rust Binder。为保持小米 8 Android 用户态的 `binder` / `hwbinder` / `vndbinder` 兼容且不额外引入 rustc/bindgen 工具链，仓库 `drivers/android/` 回补了删除前最后一版 C Binder，并在 CI overlay 时覆盖进内核树。
 - 修正 7.4 变动的配置符号：`SPMI_PMIC_ARB` → `SPMI_MSM_PMIC_ARB`，`INV_MPU6050` → `INV_MPU6050_IIO`，去掉已不存在的 `QCOM_SMBB`（改为审计 `CHARGER_QCOM_SMBB`）。
-- 7.4 没有对应的 GKI/ACK 分支（最新 GKI 为 `android17-6.18`，再往后是计划中的 `android18-7.3`），因此本次是普通 mainline 内核。
+- 7.4 没有对应的 GKI/ACK 分支（最新 GKI 为 `android17-6.18`，再往后是计划中的 `android18-7.3`），因此 r14–r42 为普通 mainline 内核；r43 另行回移了 ACK/GKI 的关键 Android 特性与接口层（见上方 r43 章节，仍非官方 GKI KMI 认证镜像）。
 - 构建优化：改用 kernel.org 官方 `.tar.xz`（SHA-256 校验）替代 `git clone --depth=1`；CI 安装 `ccache` 并用 `actions/cache@v4` 缓存 `$GITHUB_WORKSPACE/.ccache`，`make Image` 通过命令行传入 `CC="ccache aarch64-linux-gnu-gcc" HOSTCC="ccache gcc"`。
 
 ## 补齐项（2026-12-20）
