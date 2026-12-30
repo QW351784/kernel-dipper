@@ -14,13 +14,14 @@
 +	  process (identified by pidfd) to the zram backing device.
 --- a/drivers/block/zram/zram_drv.c
 +++ b/drivers/block/zram/zram_drv.c
-@@ -35,6 +35,20 @@
+@@ -35,6 +35,21 @@
  #include <linux/scatterlist.h>
  #include <linux/kernel_read_file.h>
  #include <linux/rcupdate.h>
 +#ifdef CONFIG_ZRAM_ANDROID_IOCTL
 +#include <linux/capability.h>
 +#include <linux/fs.h>
++#include <linux/leafops.h>
 +#include <linux/mmap_lock.h>
 +#include <linux/mm.h>
 +#include <linux/mnt_idmapping.h>
@@ -35,7 +36,7 @@
  
  #include "zram_drv.h"
  
-@@ -1344,6 +1358,187 @@
+@@ -1344,6 +1359,186 @@
  	return ret;
  }
  
@@ -69,7 +70,7 @@
 +	struct vm_area_struct *vma = walk->vma;
 +	struct swap_info_struct *sis;
 +	pte_t *ptep, pte;
-+	swp_entry_t entry;
++	softleaf_t entry;
 +	spinlock_t *ptl;
 +	unsigned long addr;
 +	unsigned long index;
@@ -83,10 +84,9 @@
 +		pte = ptep_get(ptep);
 +		pte_unmap_unlock(ptep, ptl);
 +
-+		if (!is_swap_pte(pte))
++		entry = softleaf_from_pte(pte);
++		if (!softleaf_is_swap(entry))
 +			continue;
-+
-+		entry = pte_to_swp_entry(pte);
 +
 +		/* prevent the swapoff race condition */
 +		sis = get_swap_device(entry);
