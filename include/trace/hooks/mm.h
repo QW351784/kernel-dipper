@@ -1,7 +1,8 @@
 /* SPDX-License-Identifier: GPL-2.0 */
 #undef TRACE_SYSTEM
-#define TRACE_SYSTEM mm
-
+#define TRACE_SYSTEM android_hooks_mm
+#undef TRACE_INCLUDE_FILE
+#define TRACE_INCLUDE_FILE mm
 #define TRACE_INCLUDE_PATH trace/hooks
 
 #if !defined(_TRACE_HOOK_MM_H) || defined(TRACE_HEADER_MULTI_READ)
@@ -33,3 +34,6 @@ DECLARE_RESTRICTED_HOOK(android_rvh_set_readahead_gfp_mask,
 
 /* This part must be outside protection */
 #include <trace/define_trace.h>
+
+#undef TRACE_INCLUDE_PATH
+#undef TRACE_INCLUDE_FILE

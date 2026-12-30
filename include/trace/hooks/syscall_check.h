@@ -1,7 +1,8 @@
 /* SPDX-License-Identifier: GPL-2.0 */
 #undef TRACE_SYSTEM
-#define TRACE_SYSTEM syscall_check
-
+#define TRACE_SYSTEM android_hooks_syscall_check
+#undef TRACE_INCLUDE_FILE
+#define TRACE_INCLUDE_FILE syscall_check
 #define TRACE_INCLUDE_PATH trace/hooks
 #if !defined(_TRACE_HOOK_SYSCALL_CHECK_H) || defined(TRACE_HEADER_MULTI_READ)
 #define _TRACE_HOOK_SYSCALL_CHECK_H
@@ -28,3 +29,6 @@ DECLARE_HOOK(android_vh_check_bpf_syscall,
 #endif /* _TRACE_HOOK_SYSCALL_CHECK_H */
 /* This part must be outside protection */
 #include <trace/define_trace.h>
+
+#undef TRACE_INCLUDE_PATH
+#undef TRACE_INCLUDE_FILE

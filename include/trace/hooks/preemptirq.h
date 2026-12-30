@@ -1,7 +1,8 @@
 /* SPDX-License-Identifier: GPL-2.0 */
 #undef TRACE_SYSTEM
-#define TRACE_SYSTEM preemptirq
-
+#define TRACE_SYSTEM android_hooks_preemptirq
+#undef TRACE_INCLUDE_FILE
+#define TRACE_INCLUDE_FILE preemptirq
 #undef TRACE_INCLUDE_PATH
 #define TRACE_INCLUDE_PATH trace/hooks
 
@@ -29,3 +30,6 @@ DECLARE_RESTRICTED_HOOK(android_rvh_irqs_enable,
 #endif /* _TRACE_HOOK_PREEMPTIRQ_H */
 /* This part must be outside protection */
 #include <trace/define_trace.h>
+
+#undef TRACE_INCLUDE_PATH
+#undef TRACE_INCLUDE_FILE

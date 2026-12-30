@@ -1,6 +1,8 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
 #undef TRACE_SYSTEM
-#define TRACE_SYSTEM gic_v3
+#define TRACE_SYSTEM android_hooks_gic_v3
+#undef TRACE_INCLUDE_FILE
+#define TRACE_INCLUDE_FILE gic_v3
 #define TRACE_INCLUDE_PATH trace/hooks
 
 #if !defined(_TRACE_HOOK_GIC_V3_H) || defined(TRACE_HEADER_MULTI_READ)
@@ -24,3 +26,6 @@ DECLARE_RESTRICTED_HOOK(android_rvh_gic_v3_set_affinity,
 #endif /* _TRACE_HOOK_GIC_V3_H */
 /* This part must be outside protection */
 #include <trace/define_trace.h>
+
+#undef TRACE_INCLUDE_PATH
+#undef TRACE_INCLUDE_FILE

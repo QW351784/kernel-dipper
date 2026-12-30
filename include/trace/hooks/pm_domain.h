@@ -1,8 +1,9 @@
 /* SPDX-License-Identifier: GPL-2.0 */
 
 #undef TRACE_SYSTEM
-#define TRACE_SYSTEM pm_domain
-
+#define TRACE_SYSTEM android_hooks_pm_domain
+#undef TRACE_INCLUDE_FILE
+#define TRACE_INCLUDE_FILE pm_domain
 #define TRACE_INCLUDE_PATH trace/hooks
 
 #if !defined(_TRACE_HOOK_PM_DOMAIN_H) || defined(TRACE_HEADER_MULTI_READ)
@@ -18,3 +19,6 @@ DECLARE_HOOK(android_vh_allow_domain_state,
 #endif /* _TRACE_HOOK_PM_DOMAIN_H */
 
 #include <trace/define_trace.h>
+
+#undef TRACE_INCLUDE_PATH
+#undef TRACE_INCLUDE_FILE

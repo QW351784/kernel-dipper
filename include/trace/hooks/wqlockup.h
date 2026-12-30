@@ -1,6 +1,8 @@
 /* SPDX-License-Identifier: GPL-2.0 */
 #undef TRACE_SYSTEM
-#define TRACE_SYSTEM wqlockup
+#define TRACE_SYSTEM android_hooks_wqlockup
+#undef TRACE_INCLUDE_FILE
+#define TRACE_INCLUDE_FILE wqlockup
 #define TRACE_INCLUDE_PATH trace/hooks
 
 #if !defined(_TRACE_HOOK_WQLOCKUP_H) || defined(TRACE_HEADER_MULTI_READ)
@@ -17,3 +19,6 @@ DECLARE_HOOK(android_vh_wq_lockup_pool,
 #endif /* _TRACE_HOOK_WQLOCKUP_H */
 /* This part must be outside protection */
 #include <trace/define_trace.h>
+
+#undef TRACE_INCLUDE_PATH
+#undef TRACE_INCLUDE_FILE

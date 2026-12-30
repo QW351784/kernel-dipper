@@ -1,7 +1,8 @@
 /* SPDX-License-Identifier: GPL-2.0 */
 #undef TRACE_SYSTEM
-#define TRACE_SYSTEM fpsimd
-
+#define TRACE_SYSTEM android_hooks_fpsimd
+#undef TRACE_INCLUDE_FILE
+#define TRACE_INCLUDE_FILE fpsimd
 #define TRACE_INCLUDE_PATH trace/hooks
 
 #if !defined(_TRACE_HOOK_FPSIMD_H) || defined(TRACE_HEADER_MULTI_READ)
@@ -18,3 +19,6 @@ DECLARE_HOOK(android_vh_is_fpsimd_save,
 #endif /* _TRACE_HOOK_FPSIMD_H */
 /* This part must be outside protection */
 #include <trace/define_trace.h>
+
+#undef TRACE_INCLUDE_PATH
+#undef TRACE_INCLUDE_FILE
