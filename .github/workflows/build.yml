@@ -802,7 +802,13 @@ jobs:
           cd kernel
           make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- \
             CC="ccache aarch64-linux-gnu-gcc" HOSTCC="ccache gcc" \
-            Image -j$(nproc) 2>&1 | tee /tmp/build.log | tail -30
+            Image -j$(nproc) 2>&1 | tee /tmp/build.log | tail -30 || {
+            echo "=== build errors ==="
+            grep -n -C3 -E 'error:|fatal error:|undefined reference|No such file' /tmp/build.log | head -160
+            echo "=== tail 80 ==="
+            tail -80 /tmp/build.log
+            exit 1
+          }
           ls -la arch/arm64/boot/Image
           ccache -s || true
 
