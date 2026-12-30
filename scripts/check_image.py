@@ -176,6 +176,24 @@ REQUIRED_CONFIGS = [
     # r42：32 位 Android 应用旧指令模拟（SWP/SETEND/CP15 barrier）与 uinput
     "ARMV8_DEPRECATED", "SWP_EMULATION", "SETEND_EMULATION",
     "CP15_BARRIER_EMULATION", "INPUT_UINPUT",
+    # r43：ACK/GKI Android 特性（vendor hooks/KABI/zram ioctl/USB configfs uevent/GKI 安全调度配置）
+    "ANDROID_VENDOR_HOOKS", "ANDROID_KABI_RESERVE", "ANDROID_VENDOR_OEM_DATA",
+    "ANDROID_USB_CONFIGFS_UEVENT", "ZRAM_ANDROID_IOCTL",
+    "KPROBES", "KPROBE_EVENTS", "FTRACE", "TRACING", "TRACEPOINTS",
+    "BPF_LSM", "BPF_JIT_ALWAYS_ON", "BPF_EVENTS",
+    "SECURITY_LANDLOCK", "SECURITY_SAFESETID",
+]
+
+# Image 二进制里必须存在的 ACK/GKI 特性符号/类名（来自内核 kallsyms/字符串表）。
+REQUIRED_IMAGE_STRINGS = [
+    "android_usb",
+    "android_vh_do_send_sig_info",
+    "android_vh_cgroup_attach",
+    "android_vh_cpufreq_online",
+    "android_vh_rproc_recovery",
+    "android_vh_timer_calc_index",
+    "android_rvh_selinux_avc_lookup",
+    "android_rvh_shmem_get_folio",
 ]
 
 # Image 二进制里必须能直接找到的驱动 compatible 字符串。
@@ -241,9 +259,14 @@ def main():
         check(cfg.get(sym) == "y", f"CONFIG_{sym}=y", f"实际={cfg.get(sym, 'unset')}")
     check("selinux" in cfg.get("LSM", ""), "CONFIG_LSM 含 selinux",
           cfg.get("LSM", "unset"))
+    check(cfg.get("UCLAMP_BUCKETS_COUNT") == "20",
+          "CONFIG_UCLAMP_BUCKETS_COUNT=20",
+          f"实际={cfg.get('UCLAMP_BUCKETS_COUNT', 'unset')}")
 
     for s in REQUIRED_COMPAT_STRINGS:
         check(s.encode() in image, f"Image 含兼容串 {s}")
+    for s in REQUIRED_IMAGE_STRINGS:
+        check(s.encode() in image, f"Image 含 ACK/GKI 符号 {s}")
 
     extra_fw = cfg.get("EXTRA_FIRMWARE", "").strip('"').split()
     for fw in ("dipper_ois.prog", "dipper_ois.coeff",
@@ -277,6 +300,7 @@ def main():
 
     print(f"\nSCAN RESULT: required={len(REQUIRED_CONFIGS)} configs, "
           f"{len(REQUIRED_COMPAT_STRINGS)} compat strings, "
+          f"{len(REQUIRED_IMAGE_STRINGS)} ack/gki strings, "
           f"{len(nodes)} dtb nodes, unmatched={len(unmatched)}, failed={failed}")
     sys.exit(1 if failed else 0)
 

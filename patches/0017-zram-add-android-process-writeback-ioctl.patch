@@ -1,0 +1,235 @@
+--- a/drivers/block/zram/Kconfig
++++ b/drivers/block/zram/Kconfig
+@@ -146,3 +146,10 @@
+ 	  compression algorithm. Note, that IDLE page recompression
+ 	  requires ZRAM_TRACK_ENTRY_ACTIME.
+ 
++config ZRAM_ANDROID_IOCTL
++	bool "zram ioctl interface for Android"
++	depends on ZRAM_WRITEBACK
++	help
++	  Android Common Kernel zram ioctl interface. Allows a privileged
++	  process to write back the swapped-out pages belonging to a target
++	  process (identified by pidfd) to the zram backing device.
+--- a/drivers/block/zram/zram_drv.c
++++ b/drivers/block/zram/zram_drv.c
+@@ -35,6 +35,21 @@
+ #include <linux/scatterlist.h>
+ #include <linux/kernel_read_file.h>
+ #include <linux/rcupdate.h>
++#ifdef CONFIG_ZRAM_ANDROID_IOCTL
++#include <linux/capability.h>
++#include <linux/fs.h>
++#include <linux/mmap_lock.h>
++#include <linux/mm.h>
++#include <linux/mnt_idmapping.h>
++#include <linux/pagewalk.h>
++#include <linux/pid.h>
++#include <linux/sched/mm.h>
++#include <linux/swap.h>
++#include <linux/swapops.h>
++#include <linux/uaccess.h>
++#include <uapi/linux/zram_ioctl.h>
++#endif
++
+ #include "zram_drv.h"
+ 
+ static DEFINE_IDR(zram_index_idr);
+@@ -1343,6 +1358,187 @@
+ 	return ret;
+ }
+ 
++#ifdef CONFIG_ZRAM_ANDROID_IOCTL
++struct zram_process_walk_private {
++	struct zram *zram;
++	struct zram_pp_ctl *pp_ctl;
++};
++
++static inline bool can_do_file_pageout(struct vm_area_struct *vma)
++{
++	if (!vma->vm_file)
++		return false;
++	/*
++	 * paging out pagecache only for non-anonymous mappings that correspond
++	 * to the files the calling process could (if tried) open for writing;
++	 * otherwise we'd be including shared non-exclusive mappings, which
++	 * opens a side channel.
++	 */
++	return inode_owner_or_capable(&nop_mnt_idmap,
++				      file_inode(vma->vm_file)) ||
++	       file_permission(vma->vm_file, MAY_WRITE) == 0;
++}
++
++static int zram_process_walker(pmd_t *pmd, unsigned long start,
++			       unsigned long end, struct mm_walk *walk)
++{
++	struct zram_process_walk_private *private = walk->private;
++	struct zram *zram = private->zram;
++	struct zram_pp_ctl *pp_ctl = private->pp_ctl;
++	struct vm_area_struct *vma = walk->vma;
++	struct swap_info_struct *sis;
++	pte_t *ptep, pte;
++	swp_entry_t entry;
++	spinlock_t *ptl;
++	unsigned long addr;
++	unsigned long index;
++	u64 nr_pages = zram->disksize >> PAGE_SHIFT;
++
++	for (addr = start; addr < end; addr += PAGE_SIZE) {
++		ptep = pte_offset_map_lock(vma->vm_mm, pmd, addr, &ptl);
++		if (!ptep)
++			break;
++
++		pte = ptep_get(ptep);
++		pte_unmap_unlock(ptep, ptl);
++
++		if (!is_swap_pte(pte))
++			continue;
++
++		entry = pte_to_swp_entry(pte);
++
++		/* prevent the swapoff race condition */
++		sis = get_swap_device(entry);
++		if (unlikely(!sis))
++			continue;
++		if (unlikely(!sis->bdev || !sis->bdev->bd_disk ||
++			     sis->bdev->bd_disk->private_data != zram))
++			goto unlock_swap_device;
++
++		index = swp_offset(entry);
++		if (unlikely(index >= nr_pages))
++			goto unlock_swap_device;
++
++		scan_slots_for_writeback(zram, PAGE_WRITEBACK, index,
++					 index + 1, pp_ctl);
++unlock_swap_device:
++		put_swap_device(sis);
++	}
++
++	cond_resched();
++	return 0;
++}
++
++static const struct mm_walk_ops zram_walk_ops = {
++	.pmd_entry = zram_process_walker,
++	.walk_lock = PGWALK_RDLOCK,
++};
++
++static int zram_ioctl_process_writeback_scan(struct zram *zram,
++	struct zram_android_ioc_data_process_writeback *ioc_data_pwb,
++	struct zram_pp_ctl *ctl)
++{
++	struct mm_struct *mm;
++	struct vm_area_struct *vma;
++	struct task_struct *task;
++	unsigned int f_flags;
++	int ret = 0;
++	struct zram_process_walk_private private = {
++		.zram = zram,
++		.pp_ctl = ctl,
++	};
++
++	task = pidfd_get_task(ioc_data_pwb->pidfd, &f_flags);
++	if (IS_ERR(task))
++		return PTR_ERR(task);
++
++	mm = get_task_mm(task);
++	if (!mm) {
++		ret = -ESRCH;
++		goto release_task;
++	}
++
++	VMA_ITERATOR(vmi, mm, 0);
++	mmap_read_lock(mm);
++	for_each_vma(vmi, vma) {
++		if (!vma_is_anonymous(vma) && (!can_do_file_pageout(vma) &&
++					       (vma->vm_flags & VM_MAYSHARE)))
++			continue;
++
++		ret = walk_page_range(mm, vma->vm_start, vma->vm_end,
++				      &zram_walk_ops, &private);
++		if (ret)
++			break;
++	}
++	mmap_read_unlock(mm);
++
++	mmput(mm);
++release_task:
++	put_task_struct(task);
++	return ret;
++}
++
++static int zram_ioctl_process_writeback(struct zram *zram,
++	struct zram_android_ioc_data_process_writeback *ioc_data_pwb)
++{
++	struct zram_pp_ctl *ctl;
++	struct zram_wb_ctl *wb_ctl;
++	u64 before, after;
++	int ret;
++
++	/* Require CAP_SYS_NICE for influencing process performance. */
++	if (!capable(CAP_SYS_NICE))
++		return -EPERM;
++
++	guard(rwsem_write)(&zram->dev_lock);
++	if (!init_done(zram))
++		return -EINVAL;
++	if (!zram->backing_dev)
++		return -ENODEV;
++
++	ctl = init_pp_ctl();
++	if (!ctl)
++		return -ENOMEM;
++	wb_ctl = init_wb_ctl(zram);
++	if (!wb_ctl) {
++		release_pp_ctl(zram, ctl);
++		return -ENOMEM;
++	}
++
++	before = atomic64_read(&zram->stats.bd_writes);
++	ret = zram_ioctl_process_writeback_scan(zram, ioc_data_pwb, ctl);
++	if (!ret)
++		ret = zram_writeback_slots(zram, ctl, wb_ctl);
++	after = atomic64_read(&zram->stats.bd_writes);
++	ioc_data_pwb->written_bytes = (after - before) * PAGE_SIZE;
++
++	release_pp_ctl(zram, ctl);
++	release_wb_ctl(wb_ctl);
++	return ret;
++}
++
++static int zram_ioctl(struct block_device *bdev, blk_mode_t mode,
++		      unsigned int cmd, unsigned long arg)
++{
++	struct zram *zram = bdev->bd_disk->private_data;
++	void __user *argp = (void __user *)arg;
++	struct zram_android_ioc_data ioc_data;
++	int ret;
++
++	if (cmd != ZRAM_ANDROID_IOC_PROCESS_WRITEBACK)
++		return -EINVAL;
++
++	if (copy_from_user(&ioc_data, argp, sizeof(ioc_data)))
++		return -EFAULT;
++
++	ret = zram_ioctl_process_writeback(zram,
++					   &ioc_data.data.process_writeback);
++	if (copy_to_user(argp, &ioc_data, sizeof(ioc_data)))
++		ret = -EFAULT;
++	return ret;
++}
++#endif /* CONFIG_ZRAM_ANDROID_IOCTL */
++
+ static int decompress_bdev_page(struct zram *zram, struct page *page,
+ 				unsigned long index)
+ {
+@@ -2993,6 +3189,9 @@
+ 	.open = zram_open,
+ 	.submit_bio = zram_submit_bio,
+ 	.swap_slot_free_notify = zram_slot_free_notify,
++#ifdef CONFIG_ZRAM_ANDROID_IOCTL
++	.ioctl = zram_ioctl,
++#endif
+ 	.owner = THIS_MODULE
+ };
+ 

@@ -1,0 +1,148 @@
+--- a/include/linux/usb/composite.h
++++ b/include/linux/usb/composite.h
+@@ -28,6 +28,7 @@
+ #include <linux/usb/webusb.h>
+ #include <linux/log2.h>
+ #include <linux/configfs.h>
++#include <linux/usb/android_configfs_uevent.h>
+ 
+ /*
+  * USB function drivers should return USB_GADGET_DELAYED_STATUS if they
+@@ -499,6 +500,8 @@
+ 	/* protects deactivations and delayed_status counts*/
+ 	spinlock_t			lock;
+ 
++	struct android_uevent_opts	android_opts;
++
+ 	/* public: */
+ 	unsigned int			setup_pending:1;
+ 	unsigned int			os_desc_pending:1;
+--- a/drivers/usb/gadget/composite.c
++++ b/drivers/usb/gadget/composite.c
+@@ -22,6 +22,7 @@
+ #include <linux/unaligned.h>
+ 
+ #include "u_os_desc.h"
++#include "android_configfs_uevent.h"
+ 
+ /**
+  * struct usb_os_string - represents OS String to be reported by a gadget
+@@ -941,6 +942,7 @@
+ 		bitmap_zero(f->endpoints, 32);
+ 	}
+ 	cdev->config = NULL;
++	android_set_unconfigured(&cdev->android_opts);
+ 	cdev->delayed_status = 0;
+ }
+ 
+@@ -1765,6 +1767,8 @@
+ 	struct usb_function		*iter;
+ 	u8				endp;
+ 
++	android_set_connected(&cdev->android_opts);
++
+ 	if (w_length > USB_COMP_EP0_BUFSIZ) {
+ 		if (ctrl->bRequestType & USB_DIR_IN) {
+ 			/* Cast away the const, we are going to overwrite on purpose. */
+@@ -1900,6 +1904,7 @@
+ 		spin_lock(&cdev->lock);
+ 		value = set_config(cdev, ctrl, w_value);
+ 		spin_unlock(&cdev->lock);
++		android_set_configured(&cdev->android_opts);
+ 		break;
+ 	case USB_REQ_GET_CONFIGURATION:
+ 		if (ctrl->bRequestType != USB_DIR_IN)
+@@ -2290,6 +2295,8 @@
+ 	struct usb_composite_dev	*cdev = get_gadget_data(gadget);
+ 	unsigned long			flags;
+ 
++	android_set_disconnected(&cdev->android_opts);
++
+ 	/* REVISIT:  should we have config and device level
+ 	 * disconnect callbacks?
+ 	 */
+--- a/drivers/usb/gadget/configfs.c
++++ b/drivers/usb/gadget/configfs.c
+@@ -11,6 +11,7 @@
+ #include <linux/usb/webusb.h>
+ #include "configfs.h"
+ #include "u_os_desc.h"
++#include "android_configfs_uevent.h"
+ 
+ static int check_user_usb_string(const char *name,
+ 		struct usb_gadget_strings *stringtab_dev)
+@@ -2047,8 +2048,13 @@
+ 	if (!gi->composite.gadget_driver.function)
+ 		goto out_free_driver_name;
+ 
++	if (android_device_create(&gi->cdev.android_opts))
++		goto out_free_driver_name_and_function;
++
+ 	return &gi->group;
+ 
++out_free_driver_name_and_function:
++	kfree(gi->composite.gadget_driver.function);
+ out_free_driver_name:
+ 	kfree(gi->composite.gadget_driver.driver.name);
+ err:
+@@ -2058,6 +2064,10 @@
+ 
+ static void gadgets_drop(struct config_group *group, struct config_item *item)
+ {
++	struct gadget_info *gi;
++
++	gi = container_of(to_config_group(item), struct gadget_info, group);
++	android_device_destroy(&gi->cdev.android_opts);
+ 	config_item_put(item);
+ }
+ 
+@@ -2097,7 +2107,13 @@
+ 
+ 	config_group_init(&gadget_subsys.su_group);
+ 
++	ret = android_class_create();
++	if (ret)
++		return ret;
++
+ 	ret = configfs_register_subsystem(&gadget_subsys);
++	if (ret)
++		android_class_destroy();
+ 	return ret;
+ }
+ module_init(gadget_cfs_init);
+@@ -2105,5 +2121,6 @@
+ static void __exit gadget_cfs_exit(void)
+ {
+ 	configfs_unregister_subsystem(&gadget_subsys);
++	android_class_destroy();
+ }
+ module_exit(gadget_cfs_exit);
+--- a/drivers/usb/gadget/Kconfig
++++ b/drivers/usb/gadget/Kconfig
+@@ -237,6 +237,17 @@
+ 	  appropriate symbolic links.
+ 	  For more information see Documentation/usb/gadget_configfs.rst.
+ 
++config ANDROID_USB_CONFIGFS_UEVENT
++	bool "Uevent notification of Gadget State"
++	depends on USB_CONFIGFS
++	help
++	  Enable uevent notifications to userspace when gadget state changes.
++	  The gadget can be in any of the following three states:
++	  "CONNECTED", "DISCONNECTED" or "CONFIGURED".
++	  Additionally, selecting this will create the android_usb class of
++	  devices, including a "state" attribute for the android_device which
++	  shows the gadget state.
++
+ config USB_CONFIGFS_SERIAL
+ 	bool "Generic serial bulk in/out"
+ 	depends on USB_CONFIGFS
+--- a/drivers/usb/gadget/Makefile
++++ b/drivers/usb/gadget/Makefile
+@@ -8,5 +8,6 @@
+ obj-$(CONFIG_USB_LIBCOMPOSITE)	+= libcomposite.o
+ libcomposite-y			:= usbstring.o config.o epautoconf.o
+ libcomposite-y			+= composite.o functions.o configfs.o u_f.o
++libcomposite-$(CONFIG_ANDROID_USB_CONFIGFS_UEVENT) += android_configfs_uevent.o
+ 
+ obj-$(CONFIG_USB_GADGET)	+= udc/ function/ legacy/

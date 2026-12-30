@@ -78,7 +78,16 @@ jobs:
                 drivers/android/binder_alloc.h drivers/android/binder_internal.h \
                 drivers/android/binder_netlink.c drivers/android/binder_netlink.h \
                 drivers/android/binder_trace.h drivers/android/binderfs.c \
-                drivers/android/dbitmap.h kernel/drivers/android/
+                drivers/android/dbitmap.h drivers/android/vendor_hooks.c \
+                kernel/drivers/android/
+          # ACK/GKI Android 特性：vendor hooks 头文件、KABI/OEM 预留头、USB configfs uevent、zram ioctl UAPI
+          mkdir -p kernel/include/trace/hooks kernel/include/linux/usb kernel/include/uapi/linux
+          cp -v include/trace/hooks/*.h kernel/include/trace/hooks/
+          cp -v include/linux/android_kabi.h include/linux/android_vendor.h kernel/include/linux/
+          cp -v include/linux/usb/android_configfs_uevent.h kernel/include/linux/usb/
+          cp -v include/uapi/linux/zram_ioctl.h kernel/include/uapi/linux/
+          cp -v drivers/usb/gadget/android_configfs_uevent.c \
+                drivers/usb/gadget/android_configfs_uevent.h kernel/drivers/usb/gadget/
           cp -v drivers/gpu/drm/panel/panel-samsung-ea8074.c kernel/drivers/gpu/drm/panel/
           grep -q "config DRM_PANEL_SAMSUNG_EA8074" kernel/drivers/gpu/drm/panel/Kconfig || \
             printf '\nconfig DRM_PANEL_SAMSUNG_EA8074\n\ttristate "Samsung EA8074 MIPI-DSI panel"\n\tdepends on DRM && BACKLIGHT_CLASS_DEVICE\n\thelp\n\t  Samsung EA8074 AMOLED panel, used on Xiaomi Mi 8 (dipper).\n' >> kernel/drivers/gpu/drm/panel/Kconfig
@@ -265,6 +274,19 @@ jobs:
             --enable EROFS_FS_ZIP_DEFLATE \
             --enable ANDROID_BINDER_IPC \
             --enable ANDROID_BINDERFS \
+            --enable ANDROID_VENDOR_HOOKS \
+            --enable ANDROID_KABI_RESERVE \
+            --enable ANDROID_VENDOR_OEM_DATA \
+            --enable ANDROID_USB_CONFIGFS_UEVENT \
+            --enable ZRAM_ANDROID_IOCTL \
+            --enable KPROBES \
+            --enable KPROBE_EVENTS \
+            --enable FTRACE \
+            --enable BPF_LSM \
+            --enable BPF_JIT_ALWAYS_ON \
+            --enable SECURITY_LANDLOCK \
+            --enable SECURITY_SAFESETID \
+            --set-val UCLAMP_BUCKETS_COUNT 20 \
             --enable BLK_DEV_DM \
             --enable DM_VERITY \
             --enable DM_CRYPT \
@@ -756,6 +778,8 @@ jobs:
           grep -E "^CONFIG_(QCOM_Q6V5_MSS|QCOM_Q6V5_COMMON|QCOM_RPROC_COMMON|QCOM_IPA|RMNET|QCOM_QMI_HELPERS|QCOM_MDT_LOADER|QCOM_SCM|QCOM_SMEM|RPMSG_QCOM_SMD|QCOM_IOMMU|ARM_SMMU)=" .config
           echo "=== USB Type-C / PD ==="
           grep -E "^CONFIG_(TYPEC|TYPEC_TCPM|TYPEC_QCOM_PMIC|USB_DWC3|USB_DWC3_DUAL_ROLE|USB_ROLE_SWITCH|USB_CONFIGFS|USB_CONFIGFS_F_FS|REGULATOR_QCOM_USB_VBUS)=" .config || true
+          echo "=== ACK/GKI Android 特性 ==="
+          grep -E "^(CONFIG_(ANDROID_VENDOR_HOOKS|ANDROID_KABI_RESERVE|ANDROID_VENDOR_OEM_DATA|ANDROID_USB_CONFIGFS_UEVENT|ZRAM_ANDROID_IOCTL|KPROBES|KPROBE_EVENTS|FTRACE|TRACING|TRACEPOINTS|BPF_LSM|BPF_JIT_ALWAYS_ON|BPF_EVENTS|SECURITY_LANDLOCK|SECURITY_SAFESETID|UCLAMP_BUCKETS_COUNT)=|# CONFIG_(ANDROID_VENDOR_HOOKS|ANDROID_USB_CONFIGFS_UEVENT|ZRAM_ANDROID_IOCTL|BPF_LSM|SECURITY_LANDLOCK) is not set)" .config || true
           echo "=== Android 内存/压力/防火墙/VPN/OTG ==="
           grep -E "^(CONFIG_(ZRAM|ZSMALLOC|PSI|CRYPTO_ZSTD|NF_TABLES|NF_TABLES_INET|NF_TABLES_BRIDGE|NFT_CT|NFT_NAT|NETFILTER_XTABLES|NETFILTER_XTABLES_LEGACY|NF_CONNTRACK|NF_NAT|IP_NF_IPTABLES|IP_NF_IPTABLES_LEGACY|IP_NF_FILTER|IP_NF_NAT|IP6_NF_IPTABLES|IP6_NF_IPTABLES_LEGACY|IP6_NF_NAT|XFRM_USER|INET_ESP|INET6_ESP|BRIDGE|BRIDGE_NETFILTER|VETH|NET_SCH_HTB|USB_ACM|USB_USBNET|USB_NET_RNDIS_HOST|USB_RTL8152|USB_UAS|USB_MASS_STORAGE|SND_USB_AUDIO|USB_VIDEO_CLASS|EXFAT_FS|NTFS3_FS|PM_WAKELOCKS|UCLAMP_TASK)=|# CONFIG_(ZRAM|PSI|NF_TABLES|XFRM_USER|PM_WAKELOCKS|UCLAMP_TASK) is not set)" .config || true
           echo "=== Android 路由/蓝牙/自动休眠/存储加固 ==="
@@ -827,7 +851,7 @@ jobs:
           echo "=== Image 字节数 ==="
           stat -c %s arch/arm64/boot/Image
           echo "=== 驱动编译进 Image 的符号 ==="
-          for s in 'qcom,spmi-haptics' 'qcom,pm8941-resin' 'st,stmfts5' 'nxp,nxp-nci-i2c' 'sony,imx363' 'rohm,bu63164' 'rohm,bu64753' 'xiaomi,dipper-rear-eeprom' 'xiaomi,dipper-camera-eeprom' 'xiaomi,dipper-shared-eeprom' 'samsung,s5k3m3' 'samsung,s5k3t1' 'ovti,ov7251' 'asahi-kasei,ak7372' 'ti,tas2557' 'qcom,pmi8998-typec' 'qcom,pm8150b-vbus-reg' 'qcom,smb1355' 'ti,lm3644' 'fpc,fpc1020' 'amstaos,tmd2725' 'asahi-kasei,ak09918' 'bosch,bmp285' 'invensense,icm20690' 'dipper_ois.prog' 'dipper_ois.coeff' 'dipper_ois_liteon.prog' 'dipper_ois_liteon.coeff'; do
+          for s in 'qcom,spmi-haptics' 'qcom,pm8941-resin' 'st,stmfts5' 'nxp,nxp-nci-i2c' 'sony,imx363' 'rohm,bu63164' 'rohm,bu64753' 'xiaomi,dipper-rear-eeprom' 'xiaomi,dipper-camera-eeprom' 'xiaomi,dipper-shared-eeprom' 'samsung,s5k3m3' 'samsung,s5k3t1' 'ovti,ov7251' 'asahi-kasei,ak7372' 'ti,tas2557' 'qcom,pmi8998-typec' 'qcom,pm8150b-vbus-reg' 'qcom,smb1355' 'ti,lm3644' 'fpc,fpc1020' 'amstaos,tmd2725' 'asahi-kasei,ak09918' 'bosch,bmp285' 'invensense,icm20690' 'dipper_ois.prog' 'dipper_ois.coeff' 'dipper_ois_liteon.prog' 'dipper_ois_liteon.coeff' 'android_usb' 'android_vh_do_send_sig_info' 'android_rvh_selinux_avc_lookup' 'android_vh_cgroup_attach'; do
             printf '%-28s ' "$s"
             if strings arch/arm64/boot/Image 2>/dev/null | grep -qF "$s"; then echo "in Image"; else echo "MISSING"; fi
           done

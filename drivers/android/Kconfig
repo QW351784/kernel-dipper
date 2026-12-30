@@ -51,4 +51,28 @@ config ANDROID_BINDER_DEVICES
 	  created. Each binder device has its own context manager, and is
 	  therefore logically separated from the other devices.
 
+config ANDROID_VENDOR_HOOKS
+	bool "Android Vendor Hooks"
+	depends on TRACEPOINTS
+	help
+	  Enable vendor hooks implemented as tracepoints, compatible with the
+	  Android Common Kernel / GKI vendor hook interface.
+
+config ANDROID_KABI_RESERVE
+	bool "Android KABI reserve padding"
+	depends on 64BIT
+	default y
+	help
+	  Enable the Android GKI style KABI padding macros. This reserves room
+	  in kernel structures so that ABI-compatible fields can be added over
+	  the lifetime of a kernel without breaking vendor modules.
+
+config ANDROID_VENDOR_OEM_DATA
+	bool "Android vendor and OEM data padding"
+	depends on 64BIT
+	default y
+	help
+	  Enable ANDROID_VENDOR_DATA / ANDROID_OEM_DATA padding macros used by
+	  Android vendor modules and tracepoints.
+
 endmenu
