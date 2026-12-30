@@ -81,8 +81,9 @@ jobs:
                 drivers/android/dbitmap.h drivers/android/vendor_hooks.c \
                 kernel/drivers/android/
           # ACK/GKI Android 特性：vendor hooks 头文件、KABI/OEM 预留头、USB configfs uevent、zram ioctl UAPI
-          mkdir -p kernel/include/trace/hooks kernel/include/linux/usb kernel/include/uapi/linux
+          mkdir -p kernel/include/trace/hooks kernel/include/trace/events kernel/include/linux/usb kernel/include/uapi/linux
           cp -v include/trace/hooks/*.h kernel/include/trace/hooks/
+          cp -v include/trace/events/*.h kernel/include/trace/events/
           cp -v include/linux/android_kabi.h include/linux/android_vendor.h kernel/include/linux/
           cp -v include/linux/usb/android_configfs_uevent.h kernel/include/linux/usb/
           cp -v include/uapi/linux/zram_ioctl.h kernel/include/uapi/linux/
