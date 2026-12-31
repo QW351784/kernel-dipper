@@ -1,0 +1,417 @@
+--- a/arch/arm64/kernel/process.c
++++ b/arch/arm64/kernel/process.c
+@@ -60,6 +60,7 @@
+ #include <asm/switch_to.h>
+ #include <asm/system_misc.h>
+ #include <trace/hooks/fpsimd.h>
++#include <trace/hooks/mpam.h>
+ 
+ #if defined(CONFIG_STACKPROTECTOR) && !defined(CONFIG_STACKPROTECTOR_PER_TASK)
+ #include <linux/stackprotector.h>
+@@ -787,6 +788,7 @@
+ 	 * MPAM thread switch happens after the DSB to ensure prev's accesses
+ 	 * use prev's MPAM settings.
+ 	 */
++	trace_android_vh_mpam_set(prev, next);
+ 	mpam_thread_switch(next);
+ 
+ 	trace_android_vh_is_fpsimd_save(prev, next);
+--- a/arch/arm64/kernel/smp.c
++++ b/arch/arm64/kernel/smp.c
+@@ -24,6 +24,7 @@
+ #include <linux/smp.h>
+ #include <linux/seq_file.h>
+ #include <linux/irq.h>
++#include <trace/hooks/debug.h>
+ #include <linux/irqchip/arm-gic-v3.h>
+ #include <linux/percpu.h>
+ #include <linux/clockchips.h>
+@@ -1009,6 +1010,7 @@
+ 
+ 	case IPI_CPU_STOP:
+ 	case IPI_CPU_STOP_NMI:
++		trace_android_vh_ipi_stop(get_irq_regs());
+ 		arm64_nmi_cpu_stop(get_irq_regs(), true);
+ 		break;
+ 
+--- a/drivers/base/arch_topology.c
++++ b/drivers/base/arch_topology.c
+@@ -16,6 +16,8 @@
+ #include <linux/of.h>
+ #include <linux/slab.h>
+ #include <linux/sched/topology.h>
++#include <trace/hooks/topology.h>
++#include <trace/hooks/sched.h>
+ #include <linux/cpuset.h>
+ #include <linux/cpumask.h>
+ #include <linux/init.h>
+@@ -157,6 +159,8 @@
+ 
+ 	scale = (cur_freq << SCHED_CAPACITY_SHIFT) / max_freq;
+ 
++	trace_android_vh_arch_set_freq_scale(cpus, cur_freq, max_freq, &scale);
++
+ 	for_each_cpu(i, cpus)
+ 		per_cpu(arch_freq_scale, i) = scale;
+ }
+@@ -224,6 +228,7 @@
+ {
+ 	update_topology = 1;
+ 	rebuild_sched_domains();
++	trace_android_vh_update_topology_flags_workfn(NULL);
+ 	pr_debug("sched_domain hierarchy rebuilt, flags updated\n");
+ 	update_topology = 0;
+ }
+--- a/drivers/remoteproc/remoteproc_sysfs.c
++++ b/drivers/remoteproc/remoteproc_sysfs.c
+@@ -4,6 +4,7 @@
+  */
+ 
+ #include <linux/remoteproc.h>
++#include <trace/hooks/remoteproc.h>
+ #include <linux/slab.h>
+ 
+ #include "remoteproc_internal.h"
+@@ -51,9 +52,11 @@
+ 	if (sysfs_streq(buf, "enabled")) {
+ 		/* change the flag and begin the recovery process if needed */
+ 		rproc->recovery_disabled = false;
++		trace_android_vh_rproc_recovery_set(rproc);
+ 		rproc_trigger_recovery(rproc);
+ 	} else if (sysfs_streq(buf, "disabled")) {
+ 		rproc->recovery_disabled = true;
++		trace_android_vh_rproc_recovery_set(rproc);
+ 	} else if (sysfs_streq(buf, "recover")) {
+ 		/* begin the recovery process without changing the flag */
+ 		rproc_trigger_recovery(rproc);
+--- a/drivers/cpuidle/cpuidle-psci.c
++++ b/drivers/cpuidle/cpuidle-psci.c
+@@ -11,6 +11,7 @@
+ #include <linux/cpuhotplug.h>
+ #include <linux/cpu_cooling.h>
+ #include <linux/cpuidle.h>
++#include <trace/hooks/cpuidle_psci.h>
+ #include <linux/cpumask.h>
+ #include <linux/cpu_pm.h>
+ #include <linux/kernel.h>
+@@ -77,6 +78,8 @@
+ 		return -1;
+ 
+ 	/* Do runtime PM to manage a hierarchical CPU toplogy. */
++	trace_android_vh_cpuidle_psci_enter(dev, s2idle);
++
+ 	if (s2idle)
+ 		dev_pm_genpd_suspend(pd_dev);
+ 	else
+@@ -95,6 +98,8 @@
+ 	else
+ 		pm_runtime_get_sync(pd_dev);
+ 
++	trace_android_vh_cpuidle_psci_exit(dev, s2idle);
++
+ 	cpu_pm_exit();
+ 
+ 	/* Correct domain-idlestate statistics if we failed to enter. */
+--- a/drivers/iommu/dma-iommu.c
++++ b/drivers/iommu/dma-iommu.c
+@@ -18,6 +18,7 @@
+ #include <linux/gfp.h>
+ #include <linux/huge_mm.h>
+ #include <linux/iommu.h>
++#include <trace/hooks/iommu.h>
+ #include <linux/iommu-dma.h>
+ #include <linux/iova.h>
+ #include <linux/irq.h>
+@@ -801,6 +802,7 @@
+ 
+ 	iova = alloc_iova_fast(iovad, iova_len, dma_limit >> shift, true);
+ done:
++	trace_android_vh_iommu_iovad_alloc_iova(dev, iovad, (dma_addr_t)iova << shift, size);
+ 	return (dma_addr_t)iova << shift;
+ }
+ 
+@@ -819,6 +821,8 @@
+ 	else
+ 		free_iova_fast(iovad, iova_pfn(iovad, iova),
+ 				size >> iova_shift(iovad));
++
++	trace_android_vh_iommu_iovad_free_iova(iovad, iova, size);
+ }
+ 
+ static void __iommu_dma_unmap(struct device *dev, dma_addr_t dma_addr,
+--- a/drivers/irqchip/irq-gic.c
++++ b/drivers/irqchip/irq-gic.c
+@@ -38,6 +38,7 @@
+ #include <linux/seq_file.h>
+ #include <linux/slab.h>
+ #include <linux/irqchip.h>
++#include <trace/hooks/gic.h>
+ #include <linux/irqchip/chained_irq.h>
+ #include <linux/irqchip/arm-gic.h>
+ 
+@@ -814,6 +815,8 @@
+ 		writeb_relaxed(gic_cpu_map[cpu], reg);
+ 	irq_data_update_effective_affinity(d, cpumask_of(cpu));
+ 
++	trace_android_vh_gic_set_affinity(d, mask_val, force, gic_cpu_map, reg);
++
+ 	return IRQ_SET_MASK_OK_DONE;
+ }
+ 
+--- a/drivers/ufs/core/ufshcd.c
++++ b/drivers/ufs/core/ufshcd.c
+@@ -14,6 +14,7 @@
+ #include <linux/nls.h>
+ #include <linux/of.h>
+ #include <linux/bitfield.h>
++#include <trace/hooks/ufshcd.h>
+ #include <linux/blk-pm.h>
+ #include <linux/blkdev.h>
+ #include <linux/clk.h>
+@@ -441,6 +442,8 @@
+ {
+ 	struct utp_task_req_desc *descp = &hba->utmrdl_base_addr[tag];
+ 
++	trace_android_vh_ufs_send_tm_command(hba, tag, (int)str_t);
++
+ 	if (!trace_ufshcd_upiu_enabled())
+ 		return;
+ 
+@@ -462,6 +465,8 @@
+ {
+ 	u32 cmd, arg1, arg2, arg3;
+ 
++	trace_android_vh_ufs_send_uic_command(hba, ucmd, (int)str_t);
++
+ 	if (!trace_ufshcd_uic_command_enabled())
+ 		return;
+ 
+@@ -2433,6 +2438,7 @@
+ 		lrbp->issue_time_stamp_local_clock = local_clock();
+ 		lrbp->compl_time_stamp = ktime_set(0, 0);
+ 		lrbp->compl_time_stamp_local_clock = 0;
++		trace_android_vh_ufs_send_command(hba, lrbp);
+ 	}
+ 	if (ufshcd_is_scsi_cmd(cmd)) {
+ 		ufshcd_add_command_trace(hba, cmd, UFS_CMD_SEND);
+@@ -2785,12 +2791,17 @@
+ {
+ 	struct ufshcd_lrb *lrbp = scsi_cmd_priv(cmd);
+ 	int sg_segments = scsi_dma_map(cmd);
++	int err;
+ 
+ 	if (sg_segments < 0)
+ 		return sg_segments;
+ 
+ 	ufshcd_sgl_to_prdt(hba, lrbp, sg_segments, scsi_sglist(cmd));
+ 
++	err = 0;
++	trace_android_vh_ufs_fill_prdt(hba, lrbp, sg_segments, &err);
++	if (err)
++		return err;
+ 	return ufshcd_crypto_fill_prdt(hba, cmd);
+ }
+ 
+@@ -3173,6 +3184,13 @@
+ 	ufshcd_setup_scsi_cmd(hba, cmd,
+ 			      ufshcd_scsi_to_upiu_lun(cmd->device->lun), tag);
+ 
++	trace_android_vh_ufs_prepare_command(hba, scsi_cmd_to_rq(cmd),
++					     scsi_cmd_priv(cmd), &err);
++	if (err) {
++		ufshcd_release(hba);
++		goto out;
++	}
++
+ 	err = ufshcd_map_sg(hba, cmd);
+ 	if (err) {
+ 		ufshcd_release(hba);
+@@ -6007,6 +6025,8 @@
+ 		      task_tag, cqe ? le64_to_cpu(cqe->command_desc_base_addr) : 0ULL))
+ 		return;
+ 
++	trace_android_vh_ufs_compl_command(hba, lrbp);
++
+ 	if (hba->monitor.enabled) {
+ 		lrbp->compl_time_stamp = ktime_get();
+ 		lrbp->compl_time_stamp_local_clock = local_clock();
+@@ -7398,6 +7418,8 @@
+ 		queue_eh_work = true;
+ 	}
+ 
++	trace_android_vh_ufs_check_int_errors(hba, queue_eh_work);
++
+ 	if (queue_eh_work) {
+ 		/*
+ 		 * update the transfer error masks to sticky bits, let's do this
+@@ -11486,6 +11508,8 @@
+ 						     "dme_qos_notification");
+ 	async_schedule(ufshcd_async_scan, hba);
+ 
++	trace_android_vh_ufs_update_sysfs(hba);
++
+ 	device_enable_async_suspend(dev);
+ 	ufshcd_pm_qos_init(hba);
+ 	return 0;
+--- a/net/core/dev.c
++++ b/net/core/dev.c
+@@ -90,6 +90,7 @@
+ #include <linux/interrupt.h>
+ #include <linux/if_ether.h>
+ #include <linux/netdevice.h>
++#include <trace/hooks/net.h>
+ #include <linux/etherdevice.h>
+ #include <linux/ethtool.h>
+ #include <linux/ethtool_netlink.h>
+@@ -631,6 +632,12 @@
+ 
+ static inline struct list_head *ptype_head(const struct packet_type *pt)
+ {
++	struct list_head vendor_pt = { .next = NULL, };
++
++	trace_android_vh_ptype_head(pt, &vendor_pt);
++	if (vendor_pt.next)
++		return vendor_pt.next;
++
+ 	if (pt->type == htons(ETH_P_ALL)) {
+ 		if (!pt->af_packet_net && !pt->dev)
+ 			return NULL;
+--- a/net/core/sock.c
++++ b/net/core/sock.c
+@@ -128,6 +128,7 @@
+ #include <net/net_namespace.h>
+ #include <net/request_sock.h>
+ #include <net/sock.h>
++#include <trace/hooks/sched.h>
+ #include <net/proto_memory.h>
+ #include <net/page_pool/types.h>
+ #include <linux/net_tstamp.h>
+@@ -3741,9 +3742,14 @@
+ 
+ 	rcu_read_lock();
+ 	wq = rcu_dereference(sk->sk_wq);
+-	if (skwq_has_sleeper(wq))
+-		wake_up_interruptible_sync_poll(&wq->wait, EPOLLIN | EPOLLPRI |
+-						EPOLLRDNORM | EPOLLRDBAND);
++	if (skwq_has_sleeper(wq)) {
++		int done = 0;
++
++		trace_android_vh_do_wake_up_sync(&wq->wait, &done, sk);
++		if (!done)
++			wake_up_interruptible_sync_poll(&wq->wait, EPOLLIN | EPOLLPRI |
++							EPOLLRDNORM | EPOLLRDBAND);
++	}
+ 	sk_wake_async_rcu(sk, SOCK_WAKE_WAITD, POLL_IN);
+ 	rcu_read_unlock();
+ }
+--- a/kernel/sched/deadline.c
++++ b/kernel/sched/deadline.c
+@@ -21,6 +21,7 @@
+ #include <linux/sched/deadline.h>
+ #include <uapi/linux/sched/types.h>
+ #include "sched.h"
++#include <trace/hooks/sched.h>
+ #include "pelt.h"
+ 
+ /*
+@@ -2837,6 +2838,7 @@
+ 			goto again;
+ 		}
+ 		rq->dl_server = dl_se;
++		trace_android_vh_dump_dl_server(dl_se, p);
+ 	} else {
+ 		p = dl_task_of(dl_se);
+ 	}
+--- a/kernel/sched/rt.c
++++ b/kernel/sched/rt.c
+@@ -5,6 +5,7 @@
+  */
+ 
+ #include "sched.h"
++#include <trace/hooks/sched.h>
+ #include "pelt.h"
+ 
+ int sched_rr_timeslice = RR_TIMESLICE;
+@@ -885,6 +886,12 @@
+ 		if (likely(rt_b->rt_runtime)) {
+ 			rt_rq->rt_throttled = 1;
+ 			printk_deferred_once("sched: RT throttling activated\n");
++			trace_android_vh_dump_throttled_rt_tasks(
++				raw_smp_processor_id(),
++				rq_clock(rq_of_rt_rq(rt_rq)),
++				sched_rt_period(rt_rq),
++				runtime,
++				hrtimer_get_expires_ns(&rt_b->rt_period_timer));
+ 		} else {
+ 			/*
+ 			 * In case we did anyway, make it go away,
+--- a/kernel/printk/printk.c
++++ b/kernel/printk/printk.c
+@@ -645,10 +645,13 @@
+ 	u64 ts_usec = info->ts_nsec;
+ 	char caller[20];
+ #ifdef CONFIG_PRINTK_CALLER
++	int vh_ret = 0;
+ 	u32 id = info->caller_id;
+ 
+-	snprintf(caller, sizeof(caller), ",caller=%c%u",
+-		 id & 0x80000000 ? 'C' : 'T', id & ~0x80000000);
++	trace_android_vh_printk_ext_header(caller, sizeof(caller), id, &vh_ret);
++	if (!vh_ret)
++		snprintf(caller, sizeof(caller), ",caller=%c%u",
++			 id & 0x80000000 ? 'C' : 'T', id & ~0x80000000);
+ #else
+ 	caller[0] = '\0';
+ #endif
+@@ -1365,9 +1368,12 @@
+ static size_t print_caller(u32 id, char *buf)
+ {
+ 	char caller[12];
++	int vh_ret = 0;
+ 
+-	snprintf(caller, sizeof(caller), "%c%u",
+-		 id & 0x80000000 ? 'C' : 'T', id & ~0x80000000);
++	trace_android_vh_printk_caller(caller, sizeof(caller), id, &vh_ret);
++	if (!vh_ret)
++		snprintf(caller, sizeof(caller), "%c%u",
++			 id & 0x80000000 ? 'C' : 'T', id & ~0x80000000);
+ 	return sprintf(buf, "[%6s]", caller);
+ }
+ #else
+--- a/kernel/workqueue.c
++++ b/kernel/workqueue.c
+@@ -33,6 +33,7 @@
+ #include <linux/signal.h>
+ #include <linux/completion.h>
+ #include <linux/workqueue.h>
++#include <trace/hooks/wqlockup.h>
+ #include <linux/slab.h>
+ #include <linux/cpu.h>
+ #include <linux/notifier.h>
+@@ -8275,6 +8276,7 @@
+ 			pr_emerg("BUG: workqueue lockup - pool");
+ 			pr_cont_pool_info(pool);
+ 			pr_cont(" stuck for %us!\n", stall_time);
++			trace_android_vh_wq_lockup_pool(pool->cpu, pool_ts);
+ 		}
+ 	}
+ 
+--- a/drivers/tty/sysrq.c
++++ b/drivers/tty/sysrq.c
+@@ -19,6 +19,7 @@
+ #include <linux/sched/rt.h>
+ #include <linux/sched/debug.h>
+ #include <linux/sched/task.h>
++#include <trace/hooks/sysrqcrash.h>
+ #include <linux/ctype.h>
+ #include <linux/interrupt.h>
+ #include <linux/mm.h>
+@@ -151,6 +152,8 @@
+ 	/* release the RCU read lock before crashing */
+ 	rcu_read_unlock();
+ 
++	trace_android_vh_sysrq_crash(current);
++
+ 	panic("sysrq triggered crash\n");
+ }
+ static const struct sysrq_key_op sysrq_crash_op = {
