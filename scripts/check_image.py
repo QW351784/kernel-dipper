@@ -289,6 +289,7 @@ REQUIRED_IMAGE_STRINGS = [
     "android_vh_ipi_stop",
     "android_vh_wq_lockup_pool",
     "android_vh_sysrq_crash",
+    "android_vh_allow_domain_state",
 ]
 
 # Image 二进制里必须能直接找到的驱动 compatible 字符串。

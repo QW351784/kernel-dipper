@@ -1,0 +1,22 @@
+--- a/drivers/pmdomain/governor.c
++++ b/drivers/pmdomain/governor.c
+@@ -12,6 +12,7 @@
+ #include <linux/cpuidle.h>
+ #include <linux/cpumask.h>
+ #include <linux/ktime.h>
++#include <trace/hooks/pm_domain.h>
+ 
+ #include "core.h"
+ 
+@@ -184,6 +185,11 @@
+ 	struct pm_domain_data *pdd;
+ 	s64 min_off_time_ns;
+ 	s64 off_on_time_ns;
++	bool allow = true;
++
++	trace_android_vh_allow_domain_state(genpd, state, &allow);
++	if (!allow)
++		return false;
+ 
+ 	off_on_time_ns = genpd->states[state].power_off_latency_ns +
+ 		genpd->states[state].power_on_latency_ns;
