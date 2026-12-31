@@ -9,6 +9,20 @@ Xiaomi Mi8 (dipper / SDM845) 的 mainline 7.4 编译仓库。
 
 构建方式：GitHub Actions（`ubuntu-24.04` runner）。产物为 `sdm845-xiaomi-mi8-dipper.dtb`。
 
+## 接入剩余 Android vendor hook（49/50 vh，r46，2026-12-31）
+
+- 新增 `patches/0021-trace-wire-remaining-android-vendor-hooks.patch`（15 个文件，新增 **26 个唯一 `android_vh_*` hook、27 个调用点**），把 ACK/GKI vendor hook 的 `vh` 覆盖从 r45 的 23 个唯一 vh（加 4 个 SELinux `rvh` 共 27 个唯一 hook/29 个调用点）扩展到 **49/50 个唯一 `vh` hook（加 4 个 SELinux `rvh` 共 53 个唯一 hook/56 个调用点）**：
+  - 调度/拓扑：`arch_topology.c` 的 `android_vh_arch_set_freq_scale`、`android_vh_update_topology_flags_workfn`；`kernel/sched/deadline.c` 的 `android_vh_dump_dl_server`；`kernel/sched/rt.c` 的 `android_vh_dump_throttled_rt_tasks`；`kernel/workqueue.c` 的 `android_vh_wq_lockup_pool`。
+  - CPU 空闲/切换：`arch/arm64/kernel/process.c` 的 `android_vh_mpam_set`；`drivers/cpuidle/cpuidle-psci.c` 的 `android_vh_cpuidle_psci_enter`/`exit`；`arch/arm64/kernel/smp.c` 的 `android_vh_ipi_stop`。
+  - UFS（8 个调用点）：`drivers/ufs/core/ufshcd.c` 的 `android_vh_ufs_send_tm_command`、`android_vh_ufs_send_uic_command`、`android_vh_ufs_send_command`、`android_vh_ufs_fill_prdt`（可返回 err）、`android_vh_ufs_prepare_command`（可返回 err）、`android_vh_ufs_compl_command`、`android_vh_ufs_check_int_errors`、`android_vh_ufs_update_sysfs`。
+  - DMA/中断/远程处理器：`drivers/iommu/dma-iommu.c` 的 `android_vh_iommu_iovad_alloc_iova`/`free_iova`；`drivers/irqchip/irq-gic.c` 的 `android_vh_gic_set_affinity`；`drivers/remoteproc/remoteproc_sysfs.c` 的 `android_vh_rproc_recovery_set`（enabled/disabled 两处）。
+  - 网络/打印/调试：`net/core/dev.c` 的 `android_vh_ptype_head`；`net/core/sock.c` 的 `android_vh_do_wake_up_sync`；`kernel/printk/printk.c` 的 `android_vh_printk_caller`、`android_vh_printk_ext_header`（均支持 hook 覆写并设置返回标志）；`drivers/tty/sysrq.c` 的 `android_vh_sysrq_crash`。
+- 适配 7.4 主线差异：7.4 UFS 已把 `ufshcd_send_command`/`ufshcd_compl_one_cqe` 改为接收 `struct scsi_cmnd *`，补丁在本地取 `struct ufshcd_lrb` 后接入；7.4 IOMMU 的 `iommu_dma_alloc_iova`/`free_iova` 签名与 ACK 6.18 不同，按本地可用 `dev/iovad/iova/size` 适配；7.4 printk 的两处调用头保留 `#ifdef CONFIG_PRINTK_CALLER` 结构。
+- `scripts/check_image.py` 的 ACK/GKI 符号断言从 11 项扩展到 **33 项**，新增 22 个可导出 hook 符号检查；`check_dtb.py` 断言保持 Goodix 431 / FPC 429 项。
+- 校验与交付：CI `52976467692`（`f19b6af`）success；`check_image` 输出 `required=620 configs, 54 compat strings, 33 ack/gki strings, 1063 dtb nodes, unmatched=0, failed=0`，Goodix 431 / FPC 429 项通过；Image `110,676,480` 字节（SHA-256 `4efb4a3c3fb9ba5c48c3a478059d581dedf1b5513c83270c60ff86bac3879f86`），两份 DTB 仍各 `132,441` 字节且 SHA-256 与 r44/r45 一致；`Mi8-7.4.0-MI8-7400-r46-AnyKernel3.zip` `78,972,016` 字节（SHA-256 `720aeacf82fe616fbb992b37d95c4d76d178dc3a3fa7fde5609a80910ffc27af`），双 `Image.gz-dtb*` 已校验 gzip 解压等于 Image 且尾段 DTB 逐字节一致。
+- **范围说明**：唯一未接线的 `android_vh_allow_domain_state` 在 ACK `android17-6.18` 参考树自查未发现调用点，保留基础设施定义与导出供后续按需接入；仍非官方 GKI KMI 认证镜像。
+
+
 ## 扩展 Android vendor hook 调用点与 GKI 外设/块设备配置（r45，2026-12-31）
 
 - 新增 `patches/0020-trace-expand-android-vendor-hook-callsites.patch`（13 个文件，16 个新 hook、18 个调用点），把 r43 编入的 29 组 vendor hook 从“有基础设施、11 个调用点”扩展到 **27 个唯一 hook、29 个调用点**：
