@@ -31,7 +31,8 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq build-essential flex bison bc libssl-dev libelf-dev \
-            device-tree-compiler python3 zstd rsync gcc-aarch64-linux-gnu ccache xz-utils
+            device-tree-compiler python3 zstd rsync gcc-aarch64-linux-gnu ccache xz-utils \
+            dwarves bpftool
           aarch64-linux-gnu-gcc --version | head -1
           nproc
 
@@ -79,6 +80,7 @@ jobs:
                 drivers/android/binder_netlink.c drivers/android/binder_netlink.h \
                 drivers/android/binder_trace.h drivers/android/binderfs.c \
                 drivers/android/dbitmap.h drivers/android/vendor_hooks.c \
+                drivers/android/debug_kinfo.c drivers/android/debug_kinfo.h \
                 kernel/drivers/android/
           # ACK/GKI Android 特性：vendor hooks 头文件、KABI/OEM 预留头、USB configfs uevent、zram ioctl UAPI
           mkdir -p kernel/include/trace/hooks kernel/include/trace/events kernel/include/linux/usb kernel/include/uapi/linux
@@ -89,6 +91,17 @@ jobs:
           cp -v include/uapi/linux/zram_ioctl.h kernel/include/uapi/linux/
           cp -v drivers/usb/gadget/android_configfs_uevent.c \
                 drivers/usb/gadget/android_configfs_uevent.h kernel/drivers/usb/gadget/
+          # r44 ACK/GKI：UID_SYS_STATS 驱动与 MEMFD_ASHMEM_SHIM（memfd ashmem ioctl 兼容）
+          cp -v drivers/misc/uid_sys_stats.c kernel/drivers/misc/
+          grep -q "config UID_SYS_STATS" kernel/drivers/misc/Kconfig || \
+            printf '\nconfig UID_SYS_STATS\n\tbool "Per-UID statistics"\n\tdepends on PROFILING && TASK_IO_ACCOUNTING\n\thelp\n\t  Per-UID CPU/IO statistics exported to /proc/uid_cputime, /proc/uid_io and /proc/uid_procstat.\n' >> kernel/drivers/misc/Kconfig
+          grep -q "CONFIG_UID_SYS_STATS" kernel/drivers/misc/Makefile || \
+            printf '\nobj-$(CONFIG_UID_SYS_STATS) += uid_sys_stats.o\n' >> kernel/drivers/misc/Makefile
+          cp -v mm/memfd-ashmem-shim.c mm/memfd-ashmem-shim.h mm/memfd-ashmem-shim-internal.h kernel/mm/
+          grep -q "config MEMFD_ASHMEM_SHIM" kernel/mm/Kconfig || \
+            printf '\nconfig MEMFD_ASHMEM_SHIM\n\tbool "Memfd ashmem ioctl compatibility support"\n\tdepends on MEMFD_CREATE\n\thelp\n\t  Provide ashmem ioctl compatibility on memfd file descriptors.\n' >> kernel/mm/Kconfig
+          grep -q "CONFIG_MEMFD_ASHMEM_SHIM" kernel/mm/Makefile || \
+            printf '\nobj-$(CONFIG_MEMFD_ASHMEM_SHIM) += memfd-ashmem-shim.o\n' >> kernel/mm/Makefile
           cp -v drivers/gpu/drm/panel/panel-samsung-ea8074.c kernel/drivers/gpu/drm/panel/
           grep -q "config DRM_PANEL_SAMSUNG_EA8074" kernel/drivers/gpu/drm/panel/Kconfig || \
             printf '\nconfig DRM_PANEL_SAMSUNG_EA8074\n\ttristate "Samsung EA8074 MIPI-DSI panel"\n\tdepends on DRM && BACKLIGHT_CLASS_DEVICE\n\thelp\n\t  Samsung EA8074 AMOLED panel, used on Xiaomi Mi 8 (dipper).\n' >> kernel/drivers/gpu/drm/panel/Kconfig
@@ -766,8 +779,155 @@ jobs:
             --enable PSTORE_RAM \
             --enable PSTORE_CONSOLE \
             --enable PSTORE_PMSG \
+            # r44 ACK/GKI：BTF + sched_ext、debug_kinfo、UID_SYS_STATS、memfd ashmem shim 与 GKI 核心配置
+            --enable DEBUG_INFO \
+            --disable DEBUG_INFO_REDUCED \
+            --disable DEBUG_INFO_DWARF_TOOLCHAIN_DEFAULT \
+            --enable DEBUG_INFO_DWARF5 \
+            --enable DEBUG_INFO_BTF \
+            --disable DEBUG_INFO_BTF_MODULES \
+            --enable BPF_SYSCALL \
+            --enable BPF_JIT \
+            --enable SCHED_CLASS_EXT \
+            --enable ANDROID_DEBUG_KINFO \
+            --enable UID_SYS_STATS \
+            --enable MEMFD_ASHMEM_SHIM \
+            --enable TASK_DELAY_ACCT \
+            --enable CFS_BANDWIDTH \
+            --enable CPUSETS_V1 \
+            --enable BINFMT_MISC \
+            --enable ANON_VMA_NAME \
+            --enable LRU_GEN \
+            --enable LRU_GEN_ENABLED \
+            --enable USERFAULTFD \
+            --enable BLK_CGROUP_IOPRIO \
+            --enable CMA_SYSFS \
+            --enable MSEAL_SYSTEM_MAPPINGS \
+            --enable UDMABUF \
+            --enable BLK_DEV_ZONED \
+            --enable CRYPTO_DES \
+            --enable CRYPTO_ADIANTUM \
+            --enable CRYPTO_HCTR2 \
+            --enable CRYPTO_CHACHA20POLY1305 \
+            --enable CRYPTO_BLAKE2B \
+            --enable MSDOS_FS \
+            --enable UNICODE \
+            --enable NLS_CODEPAGE_737 \
+            --enable NLS_CODEPAGE_775 \
+            --enable NLS_CODEPAGE_850 \
+            --enable NLS_CODEPAGE_852 \
+            --enable NLS_CODEPAGE_855 \
+            --enable NLS_CODEPAGE_857 \
+            --enable NLS_CODEPAGE_860 \
+            --enable NLS_CODEPAGE_861 \
+            --enable NLS_CODEPAGE_862 \
+            --enable NLS_CODEPAGE_863 \
+            --enable NLS_CODEPAGE_864 \
+            --enable NLS_CODEPAGE_865 \
+            --enable NLS_CODEPAGE_866 \
+            --enable NLS_CODEPAGE_869 \
+            --enable NLS_CODEPAGE_932 \
+            --enable NLS_CODEPAGE_949 \
+            --enable NLS_CODEPAGE_874 \
+            --enable NLS_ISO8859_8 \
+            --enable NLS_CODEPAGE_1250 \
+            --enable NLS_CODEPAGE_1251 \
+            --enable NLS_ASCII \
+            --enable NLS_ISO8859_2 \
+            --enable NLS_ISO8859_3 \
+            --enable NLS_ISO8859_4 \
+            --enable NLS_ISO8859_5 \
+            --enable NLS_ISO8859_6 \
+            --enable NLS_ISO8859_7 \
+            --enable NLS_ISO8859_9 \
+            --enable NLS_ISO8859_13 \
+            --enable NLS_ISO8859_14 \
+            --enable NLS_ISO8859_15 \
+            --enable NLS_KOI8_R \
+            --enable NLS_KOI8_U \
+            --enable NLS_MAC_ROMAN \
+            --enable NLS_MAC_CELTIC \
+            --enable NLS_MAC_CENTEURO \
+            --enable NLS_MAC_CROATIAN \
+            --enable NLS_MAC_CYRILLIC \
+            --enable NLS_MAC_GAELIC \
+            --enable NLS_MAC_GREEK \
+            --enable NLS_MAC_ICELAND \
+            --enable NLS_MAC_INUIT \
+            --enable NLS_MAC_ROMANIAN \
+            --enable NLS_MAC_TURKISH \
+            --enable F2FS_UNFAIR_RWSEM \
+            --enable EROFS_FS_PCPU_KTHREAD \
+            --enable QFMT_V2 \
+            --enable TLS \
+            --enable XFRM_MIGRATE \
+            --enable XFRM_INTERFACE \
+            --enable XDP_SOCKETS \
+            --enable NET_IPIP \
+            --enable NET_IPGRE_DEMUX \
+            --enable NET_IPGRE \
+            --enable NET_IPVTI \
+            --enable INET_DIAG_DESTROY \
+            --enable IPV6_OPTIMISTIC_DAD \
+            --enable IPV6_MIP6 \
+            --enable IPV6_VTI \
+            --enable IPV6_GRE \
+            --enable IPV6_MROUTE \
+            --enable IPV6_MROUTE_MULTIPLE_TABLES \
+            --enable NF_CONNTRACK_PROCFS \
+            --enable NETFILTER_XT_TARGET_DSCP \
+            --enable NETFILTER_XT_MATCH_CONNBYTES \
+            --enable NETFILTER_XT_MATCH_L2TP \
+            --enable NET_SCH_MULTIQ \
+            --enable NET_SCH_NETEM \
+            --enable NET_SCH_CODEL \
+            --enable CLS_U32_MARK \
+            --enable NET_CLS_FLOW \
+            --enable NET_CLS_BPF \
+            --enable NET_CLS_MATCHALL \
+            --enable NET_EMATCH \
+            --enable NET_EMATCH_CMP \
+            --enable NET_EMATCH_NBYTE \
+            --enable NET_EMATCH_U32 \
+            --enable NET_EMATCH_META \
+            --enable NET_EMATCH_TEXT \
+            --enable NET_ACT_POLICE \
+            --enable NET_ACT_SKBEDIT \
+            --enable NET_ACT_BPF \
+            --enable VSOCKETS \
+            --enable WIREGUARD \
+            --enable IFB \
+            --enable DUMMY \
+            --enable PPP \
+            --enable PPP_BSDCOMP \
+            --enable PPP_DEFLATE \
+            --enable PPP_MPPE \
+            --enable PPTP \
+            --enable PPPOL2TP \
+            --enable L2TP \
+            --enable MACSEC \
+            --enable USB_CONFIGFS_F_MIDI \
+            --enable USB_CONFIGFS_F_UVC \
+            --enable HIDRAW \
+            --enable USB_HIDDEV \
+            --enable HID_BATTERY_STRENGTH \
+            --enable TYPEC_DP_ALTMODE \
+            --enable THERMAL_NETLINK \
+            --enable THERMAL_GOV_BANG_BANG \
+            --enable THERMAL_GOV_USER_SPACE \
+            --enable CPU_IDLE_THERMAL \
+            --enable DEVFREQ_GOV_PERFORMANCE \
+            --enable DEVFREQ_GOV_POWERSAVE \
+            --enable DEVFREQ_GOV_PASSIVE \
+            --enable REMOTEPROC_CDEV \
+            --enable RPMSG_CHAR \
+            --enable SND_HRTIMER \
             --set-str LOCALVERSION "-MI8-7400"
           make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- olddefconfig
+          echo "=== r44 配置硬性检查 ==="
+          for s in DEBUG_INFO_BTF DEBUG_INFO_DWARF5 BPF_SYSCALL BPF_JIT SCHED_CLASS_EXT ANDROID_DEBUG_KINFO UID_SYS_STATS MEMFD_ASHMEM_SHIM TASK_DELAY_ACCT CFS_BANDWIDTH CPUSETS_V1 BINFMT_MISC ANON_VMA_NAME LRU_GEN LRU_GEN_ENABLED USERFAULTFD BLK_CGROUP_IOPRIO CMA_SYSFS MSEAL_SYSTEM_MAPPINGS UDMABUF BLK_DEV_ZONED CRYPTO_DES CRYPTO_ADIANTUM CRYPTO_HCTR2 CRYPTO_CHACHA20POLY1305 CRYPTO_BLAKE2B MSDOS_FS UNICODE F2FS_UNFAIR_RWSEM EROFS_FS_PCPU_KTHREAD QFMT_V2 TLS XFRM_MIGRATE XFRM_INTERFACE XDP_SOCKETS NET_IPIP NET_IPGRE_DEMUX NET_IPGRE NET_IPVTI INET_DIAG_DESTROY IPV6_OPTIMISTIC_DAD IPV6_MIP6 IPV6_VTI IPV6_GRE IPV6_MROUTE IPV6_MROUTE_MULTIPLE_TABLES NF_CONNTRACK_PROCFS NETFILTER_XT_TARGET_DSCP NETFILTER_XT_MATCH_CONNBYTES NETFILTER_XT_MATCH_L2TP NET_SCH_MULTIQ NET_SCH_NETEM NET_SCH_CODEL CLS_U32_MARK NET_CLS_FLOW NET_CLS_BPF NET_CLS_MATCHALL NET_EMATCH NET_EMATCH_CMP NET_EMATCH_NBYTE NET_EMATCH_U32 NET_EMATCH_META NET_EMATCH_TEXT NET_ACT_POLICE NET_ACT_SKBEDIT NET_ACT_BPF VSOCKETS WIREGUARD IFB DUMMY PPP PPP_BSDCOMP PPP_DEFLATE PPP_MPPE PPTP PPPOL2TP L2TP MACSEC USB_CONFIGFS_F_MIDI USB_CONFIGFS_F_UVC HIDRAW USB_HIDDEV HID_BATTERY_STRENGTH TYPEC_DP_ALTMODE THERMAL_NETLINK THERMAL_GOV_BANG_BANG THERMAL_GOV_USER_SPACE CPU_IDLE_THERMAL DEVFREQ_GOV_PERFORMANCE DEVFREQ_GOV_POWERSAVE DEVFREQ_GOV_PASSIVE REMOTEPROC_CDEV RPMSG_CHAR SND_HRTIMER; do
+            grep -q "^CONFIG_${s}=y" .config || { echo "MISSING CONFIG_${s}"; exit 1; }
+          done
           echo "=== 关键配置确认 ==="
           grep -E "^(CONFIG_(LEDS_CLASS|LEDS_CLASS_MULTICOLOR|LEDS_CLASS_FLASH|LEDS_LM3644|LEDS_QCOM_LPG|LEDS_QCOM_FLASH|INPUT_PM8941_PWRKEY|INPUT_QCOM_SPMI_HAPTICS|VIDEO_OV7251|VIDEO_AK7375|PWM|QCOM_PBS)=|# CONFIG_(LEDS_QCOM_LPG|INPUT_QCOM_SPMI_HAPTICS|VIDEO_OV7251|VIDEO_AK7375) is not set)" .config
           grep -E "^(CONFIG_(CHARGER_QCOM_SMB2|CHARGER_SMB1355|BATTERY_PMI8998_FG|POWER_SUPPLY|MFD_SPMI_PMIC|IIO|TMD2725|INV_MPU6050_SPI|TOUCHSCREEN_STMFTS|EROFS_FS|ANDROID_BINDERFS|ANDROID_BINDER_IPC|DM_VERITY|ATH10K|QCOM_Q6V5_MSS|CHARGER_QCOM_SMBB|LOCALVERSION|DRM_PANEL_SAMSUNG_EA8074|REGULATOR_QCOM_LABIBB|VIDEO_IMX363|VIDEO_BU63164|VIDEO_BU64753|DIPPER_CAMERA_EEPROM|NVMEM_LAYOUTS|FW_LOADER|EXTRA_FIRMWARE|EXTRA_FIRMWARE_DIR|SND_SOC_TAS2557|DMABUF_HEAPS|DMABUF_HEAPS_CMA|ION_COMPAT|INPUT_FINGERPRINT)=|# CONFIG_(DRM_PANEL_SAMSUNG_EA8074|REGULATOR_QCOM_LABIBB|VIDEO_IMX363|VIDEO_BU63164|VIDEO_BU64753|DIPPER_CAMERA_EEPROM) is not set)" .config
@@ -781,6 +941,8 @@ jobs:
           grep -E "^CONFIG_(TYPEC|TYPEC_TCPM|TYPEC_QCOM_PMIC|USB_DWC3|USB_DWC3_DUAL_ROLE|USB_ROLE_SWITCH|USB_CONFIGFS|USB_CONFIGFS_F_FS|REGULATOR_QCOM_USB_VBUS)=" .config || true
           echo "=== ACK/GKI Android 特性 ==="
           grep -E "^(CONFIG_(ANDROID_VENDOR_HOOKS|ANDROID_KABI_RESERVE|ANDROID_VENDOR_OEM_DATA|ANDROID_USB_CONFIGFS_UEVENT|ZRAM_ANDROID_IOCTL|KPROBES|KPROBE_EVENTS|FTRACE|TRACING|TRACEPOINTS|BPF_LSM|BPF_JIT_ALWAYS_ON|BPF_EVENTS|SECURITY_LANDLOCK|SECURITY_SAFESETID|UCLAMP_BUCKETS_COUNT)=|# CONFIG_(ANDROID_VENDOR_HOOKS|ANDROID_USB_CONFIGFS_UEVENT|ZRAM_ANDROID_IOCTL|BPF_LSM|SECURITY_LANDLOCK) is not set)" .config || true
+          echo "=== r44 ACK/GKI 新特性 ==="
+          grep -E "^(CONFIG_(DEBUG_INFO_BTF|DEBUG_INFO_DWARF5|SCHED_CLASS_EXT|ANDROID_DEBUG_KINFO|UID_SYS_STATS|MEMFD_ASHMEM_SHIM|LRU_GEN|LRU_GEN_ENABLED|USERFAULTFD|ANON_VMA_NAME|CFS_BANDWIDTH|CPUSETS_V1|BINFMT_MISC|TASK_DELAY_ACCT|WIREGUARD|VSOCKETS)=|# CONFIG_(DEBUG_INFO_BTF|SCHED_CLASS_EXT|ANDROID_DEBUG_KINFO|UID_SYS_STATS|MEMFD_ASHMEM_SHIM|LRU_GEN|USERFAULTFD) is not set)" .config || true
           echo "=== Android 内存/压力/防火墙/VPN/OTG ==="
           grep -E "^(CONFIG_(ZRAM|ZSMALLOC|PSI|CRYPTO_ZSTD|NF_TABLES|NF_TABLES_INET|NF_TABLES_BRIDGE|NFT_CT|NFT_NAT|NETFILTER_XTABLES|NETFILTER_XTABLES_LEGACY|NF_CONNTRACK|NF_NAT|IP_NF_IPTABLES|IP_NF_IPTABLES_LEGACY|IP_NF_FILTER|IP_NF_NAT|IP6_NF_IPTABLES|IP6_NF_IPTABLES_LEGACY|IP6_NF_NAT|XFRM_USER|INET_ESP|INET6_ESP|BRIDGE|BRIDGE_NETFILTER|VETH|NET_SCH_HTB|USB_ACM|USB_USBNET|USB_NET_RNDIS_HOST|USB_RTL8152|USB_UAS|USB_MASS_STORAGE|SND_USB_AUDIO|USB_VIDEO_CLASS|EXFAT_FS|NTFS3_FS|PM_WAKELOCKS|UCLAMP_TASK)=|# CONFIG_(ZRAM|PSI|NF_TABLES|XFRM_USER|PM_WAKELOCKS|UCLAMP_TASK) is not set)" .config || true
           echo "=== Android 路由/蓝牙/自动休眠/存储加固 ==="
@@ -858,7 +1020,7 @@ jobs:
           echo "=== Image 字节数 ==="
           stat -c %s arch/arm64/boot/Image
           echo "=== 驱动编译进 Image 的符号 ==="
-          for s in 'qcom,spmi-haptics' 'qcom,pm8941-resin' 'st,stmfts5' 'nxp,nxp-nci-i2c' 'sony,imx363' 'rohm,bu63164' 'rohm,bu64753' 'xiaomi,dipper-rear-eeprom' 'xiaomi,dipper-camera-eeprom' 'xiaomi,dipper-shared-eeprom' 'samsung,s5k3m3' 'samsung,s5k3t1' 'ovti,ov7251' 'asahi-kasei,ak7372' 'ti,tas2557' 'qcom,pmi8998-typec' 'qcom,pm8150b-vbus-reg' 'qcom,smb1355' 'ti,lm3644' 'fpc,fpc1020' 'amstaos,tmd2725' 'asahi-kasei,ak09918' 'bosch,bmp285' 'invensense,icm20690' 'dipper_ois.prog' 'dipper_ois.coeff' 'dipper_ois_liteon.prog' 'dipper_ois_liteon.coeff' 'android_usb' 'android_vh_do_send_sig_info' 'android_rvh_selinux_avc_lookup' 'android_vh_cgroup_attach'; do
+          for s in 'qcom,spmi-haptics' 'qcom,pm8941-resin' 'st,stmfts5' 'nxp,nxp-nci-i2c' 'sony,imx363' 'rohm,bu63164' 'rohm,bu64753' 'xiaomi,dipper-rear-eeprom' 'xiaomi,dipper-camera-eeprom' 'xiaomi,dipper-shared-eeprom' 'samsung,s5k3m3' 'samsung,s5k3t1' 'ovti,ov7251' 'asahi-kasei,ak7372' 'ti,tas2557' 'qcom,pmi8998-typec' 'qcom,pm8150b-vbus-reg' 'qcom,smb1355' 'ti,lm3644' 'fpc,fpc1020' 'amstaos,tmd2725' 'asahi-kasei,ak09918' 'bosch,bmp285' 'invensense,icm20690' 'dipper_ois.prog' 'dipper_ois.coeff' 'dipper_ois_liteon.prog' 'dipper_ois_liteon.coeff' 'android_usb' 'android_vh_do_send_sig_info' 'android_rvh_selinux_avc_lookup' 'android_vh_cgroup_attach' 'google,debug-kinfo' 'uid_cputime' 'uid_procstat'; do
             printf '%-28s ' "$s"
             if strings arch/arm64/boot/Image 2>/dev/null | grep -qF "$s"; then echo "in Image"; else echo "MISSING"; fi
           done

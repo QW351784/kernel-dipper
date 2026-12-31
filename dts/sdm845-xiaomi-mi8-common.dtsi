@@ -223,6 +223,20 @@
 			pmsg-size = <0x200000>;
 			ecc-size = <0>;
 		};
+
+		/*
+		 * ACK/GKI ANDROID_DEBUG_KINFO：在 ramoops 之后保留 4KB，供
+		 * google,debug-kinfo 驱动写入 kallsyms/页表/UTS 信息。
+		 */
+		debug_kinfo_region: debug-kinfo@b0400000 {
+			reg = <0 0xb0400000 0 0x1000>;
+			no-map;
+		};
+	};
+
+	debug_kinfo: debug-kinfo {
+		compatible = "google,debug-kinfo";
+		memory-region = <&debug_kinfo_region>;
 	};
 
 	vph_pwr: vph-pwr-regulator {

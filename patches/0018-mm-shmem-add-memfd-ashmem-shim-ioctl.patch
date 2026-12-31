@@ -1,0 +1,25 @@
+--- a/mm/shmem.c
++++ b/mm/shmem.c
+@@ -87,6 +87,9 @@
+ #include <linux/uaccess.h>
+ 
+ #include "internal.h"
++#ifdef CONFIG_MEMFD_ASHMEM_SHIM
++#include "memfd-ashmem-shim.h"
++#endif
+ 
+ #define VM_ACCT(size)    (PAGE_ALIGN(size) >> PAGE_SHIFT)
+ 
+@@ -5483,6 +5486,12 @@
+ 	.fallocate	= shmem_fallocate,
+ 	.setlease	= generic_setlease,
+ #endif
++#ifdef CONFIG_MEMFD_ASHMEM_SHIM
++	.unlocked_ioctl	= memfd_ashmem_shim_ioctl,
++#ifdef CONFIG_COMPAT
++	.compat_ioctl	= memfd_ashmem_shim_compat_ioctl,
++#endif
++#endif
+ };
+ 
+ #ifdef CONFIG_TMPFS_POSIX_ACL

@@ -75,4 +75,11 @@ config ANDROID_VENDOR_OEM_DATA
 	  Enable ANDROID_VENDOR_DATA / ANDROID_OEM_DATA padding macros used by
 	  Android vendor modules and tracepoints.
 
+config ANDROID_DEBUG_KINFO
+	bool "Android Debug Kernel Information Support"
+	depends on KALLSYMS
+	help
+	  Backup kernel kallsyms/page-table/UTS/build information into a
+	  reserved memory region for the bootloader, matching ACK/GKI.
+
 endmenu
