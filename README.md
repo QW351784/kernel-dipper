@@ -9,6 +9,19 @@ Xiaomi Mi8 (dipper / SDM845) 的 mainline 7.4 编译仓库。
 
 构建方式：GitHub Actions（`ubuntu-24.04` runner）。产物为 `sdm845-xiaomi-mi8-dipper.dtb`。
 
+## 扩展 Android vendor hook 调用点与 GKI 外设/块设备配置（r45，2026-12-31）
+
+- 新增 `patches/0020-trace-expand-android-vendor-hook-callsites.patch`（13 个文件，16 个新 hook、18 个调用点），把 r43 编入的 29 组 vendor hook 从“有基础设施、11 个调用点”扩展到 **27 个唯一 hook、29 个调用点**：
+  - 进程生命周期：`kernel/fork.c` 的 `android_vh_dup_task_struct`、`android_vh_free_task`。
+  - 调度：`kernel/sched/core.c` 的 `android_vh_scheduler_tick`（适配 7.4 的 `sched_tick()` 命名）、`kernel/sched/wait.c` 的 `android_vh_set_wake_flags`、`kernel/sched/syscalls.c` 的 `android_vh_setscheduler_uclamp`（MIN/MAX 两处）、`kernel/sched/topology.c` 的 `android_vh_build_sched_domains`、`kernel/time/tick-common.c` 与 `kernel/time/tick-sched.c` 各一处 `android_vh_jiffies_update`。
+  - 安全/系统调用：`kernel/bpf/syscall.c` 的 `android_vh_check_bpf_syscall`、`mm/util.c` 的 `android_vh_check_mmap_file`（`vm_mmap_pgoff` 返回前）。
+  - CPU 空闲/切换：`drivers/cpuidle/cpuidle.c` 的 `android_vh_cpu_idle_enter`（允许 hook 修改 index，`target_state/broadcast` 移到 hook 之后赋值）与 `android_vh_cpu_idle_exit`；`arch/arm64/kernel/process.c` 的 `android_vh_is_fpsimd_save`（头文件无条件包含，避免被 `CONFIG_STACKPROTECTOR` 条件块吞掉）。
+  - 休眠时间/打印：`kernel/time/sched_clock.c` 的 `android_vh_show_suspend_epoch_val`、`android_vh_show_resume_epoch_val`；`kernel/printk/printk.c` 的 `android_vh_printk_caller_id`、`android_vh_printk_hotplug`。
+- 新增 32 项 GKI 外设/块设备/输入配置（强制配置 588→620）：`BLK_DEV_RAM`、`BLK_DEV_UBLK`、`DM_SNAPSHOT`、`MMC_CRYPTO`、`USB_ANNOUNCE_NEW_DEVICES`、`LEDS_TRIGGER_TRANSIENT`、`UIO`、`INPUT_JOYSTICK`、`JOYSTICK_XPAD`、`SCSI_SCAN_ASYNC`、`CMA_DEBUGFS`、`CPU_FREQ_GOV_POWERSAVE/CONSERVATIVE`，以及 `HID_APPLE/PRODIKEYS/ELECOM/UCLOGIC/LOGITECH/LOGITECH_DJ/MAGICMOUSE/MICROSOFT/NINTENDO/PICOLCD/PLANTRONICS/PLAYSTATION` + `PLAYSTATION_FF`、`HID_ROCCAT/SONY` + `SONY_FF`、`HID_STEAM/WACOM/WIIMOTE`。
+- 校验：`scripts/check_image.py` 强制配置 588→620 项；CI `52964619908` 首次因 `fpsimd.h` 被 `#if defined(CONFIG_STACKPROTECTOR) && !defined(CONFIG_STACKPROTECTOR_PER_TASK)` 条件块包住而报 `implicit declaration of trace_android_vh_is_fpsimd_save`，改为无条件包含后提交 `ccba1c7`；CI `52965184991` success（复用 ccache，配置变更触发约 20 分钟重编）。`check_image.py` 输出 `required=620 configs, 54 compat strings, 11 ack/gki strings, 1063 dtb nodes unmatched=0 failed=0`，Goodix 431 / FPC 429 项通过；Image `110,680,576` 字节（SHA-256 `fbbe325d9c5fd6476d386efafbf1db525a19b65437c59efd7f99de8c5dcee140`），两份 DTB 仍各 `132,441` 字节且哈希与 r44 一致，`Mi8-7.4.0-MI8-7400-r45-AnyKernel3.zip` `78,979,753` 字节（SHA-256 `1c91161ba25e2cfa9fb114914225b3c485871d309fb007929ad02b8fb1aa8a07`）；Image 已被验证包含全部 16 个新增 hook 符号字符串。
+- **范围说明**：仍不是官方 GKI KMI 认证镜像；`RT_SOFTIRQ_AWARE_SCHED` 在 7.4 无配置符号；29 组 hook 头文件中已接入 27 个唯一 hook，其余（UFS/GIC/IOMMU/MPAM/printk 扩展头等）保留基础设施供后续按需接入；r44 的 `ANDROID_DEBUG_KINFO` 仍保留 `_relative_pa = 0` 的 7.4 适配限制。
+
+
 ## 回移 ACK/GKI 深度特性：BTF/sched_ext、debug_kinfo、UID_SYS_STATS、memfd ashmem shim（r44，2026-12-31）
 
 - 继续参考 `aosp-mirror/kernel_common` 的 `android17-6.18` 分支，在 r43 的接口层基础上把 GKI 侧更深的功能补齐：
