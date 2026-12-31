@@ -9,6 +9,13 @@ Xiaomi Mi8 (dipper / SDM845) 的 mainline 7.4 编译仓库。
 
 构建方式：GitHub Actions（`ubuntu-24.04` runner）。产物为 `sdm845-xiaomi-mi8-dipper.dtb`。
 
+## 接入最后一个 vh hook：genpd allow_domain_state（50/50 vh，r47，2026-12-31）
+
+- 新增 `patches/0022-pmdomain-wire-android-vh-allow-domain-state.patch`（1 个文件，1 个 hook 调用点）：在 `drivers/pmdomain/governor.c` 的 `__default_power_down_ok()` 起始处按 ACK `android17-6.18` 原语义接入 `android_vh_allow_domain_state(genpd, state, &allow)`，hook 将 `allow` 置为 false 时直接拒绝该 genpd 状态并让 governor 继续向更浅状态回退；include `<trace/hooks/pm_domain.h>`。
+- 至此 **50/50 个唯一 `android_vh_*` hook 全部接线**（加 4 个 SELinux `android_rvh_*` 共 54 个唯一 hook、57 个调用点）；`scripts/check_image.py` 的 ACK/GKI 符号断言 33→**34** 项。
+- 校验与交付：CI `52982353120`（`6fbb83c`）success；`check_image` 输出 `required=620 configs, 54 compat strings, 34 ack/gki strings, 1063 dtb nodes, unmatched=0, failed=0`，Goodix 431 / FPC 429 项通过；Image `110,676,480` 字节（SHA-256 `e254d114e77ade1a5e4538d97c8bdb13076975ecf500801b2c45d4eb05a88b72`），两份 DTB 与 r44–r46 字节一致；`Mi8-7.4.0-MI8-7400-r47-AnyKernel3.zip` `78,980,588` 字节（SHA-256 `6da137bd046352e8d533058ec13d916993bf1dcd8a0031086fd64fbc463a0e35`），双 `Image.gz-dtb*` 各 `38,516,248` 字节并已校验 gzip/DTB 尾段；仍非官方 GKI KMI 认证镜像，剩余仅实机验收。
+
+
 ## 接入剩余 Android vendor hook（49/50 vh，r46，2026-12-31）
 
 - 新增 `patches/0021-trace-wire-remaining-android-vendor-hooks.patch`（15 个文件，新增 **26 个唯一 `android_vh_*` hook、27 个调用点**），把 ACK/GKI vendor hook 的 `vh` 覆盖从 r45 的 23 个唯一 vh（加 4 个 SELinux `rvh` 共 27 个唯一 hook/29 个调用点）扩展到 **49/50 个唯一 `vh` hook（加 4 个 SELinux `rvh` 共 53 个唯一 hook/56 个调用点）**：
