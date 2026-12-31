@@ -1,0 +1,318 @@
+--- a/kernel/fork.c
++++ b/kernel/fork.c
+@@ -20,6 +20,7 @@
+ #include <linux/sched/numa_balancing.h>
+ #include <linux/sched/stat.h>
+ #include <linux/sched/task.h>
++#include <trace/hooks/sched.h>
+ #include <linux/sched/task_stack.h>
+ #include <linux/sched/cputime.h>
+ #include <linux/sched/ext.h>
+@@ -539,6 +540,8 @@
+ 	scs_release(tsk);
+ 	smp_task_ipi_mask_free(tsk);
+ 
++	trace_android_vh_free_task(tsk);
++
+ #ifndef CONFIG_THREAD_INFO_IN_TASK
+ 	/*
+ 	 * The task is finally done with both the stack and thread_info,
+@@ -1004,6 +1007,8 @@
+ 	RCU_INIT_POINTER(tsk->bpf_storage, NULL);
+ 	tsk->bpf_ctx = NULL;
+ #endif
++	trace_android_vh_dup_task_struct(tsk, orig);
++
+ 	return tsk;
+ 
+ free_ipi_mask:
+--- a/mm/util.c
++++ b/mm/util.c
+@@ -6,6 +6,7 @@
+ #include <linux/export.h>
+ #include <linux/err.h>
+ #include <linux/sched.h>
++#include <trace/hooks/syscall_check.h>
+ #include <linux/sched/mm.h>
+ #include <linux/sched/signal.h>
+ #include <linux/sched/task_stack.h>
+@@ -585,6 +586,7 @@
+ 		if (populate)
+ 			mm_populate(ret, populate);
+ 	}
++	trace_android_vh_check_mmap_file(file, prot, flag, ret);
+ 	return ret;
+ }
+ 
+--- a/kernel/sched/syscalls.c
++++ b/kernel/sched/syscalls.c
+@@ -8,6 +8,7 @@
+  *  Copyright (C) 1998-2024  Ingo Molnar, Red Hat
+  */
+ #include <linux/sched.h>
++#include <trace/hooks/sched.h>
+ #include <linux/cpuset.h>
+ #include <linux/sched/debug.h>
+ 
+@@ -407,12 +408,14 @@
+ 	    attr->sched_util_min != -1) {
+ 		uclamp_se_set(&p->uclamp_req[UCLAMP_MIN],
+ 			      attr->sched_util_min, true);
++		trace_android_vh_setscheduler_uclamp(p, UCLAMP_MIN, attr->sched_util_min);
+ 	}
+ 
+ 	if (attr->sched_flags & SCHED_FLAG_UTIL_CLAMP_MAX &&
+ 	    attr->sched_util_max != -1) {
+ 		uclamp_se_set(&p->uclamp_req[UCLAMP_MAX],
+ 			      attr->sched_util_max, true);
++		trace_android_vh_setscheduler_uclamp(p, UCLAMP_MAX, attr->sched_util_max);
+ 	}
+ }
+ 
+--- a/kernel/sched/wait.c
++++ b/kernel/sched/wait.c
+@@ -5,6 +5,7 @@
+  * (C) 2004 Nadia Yvette Chambers, Oracle
+  */
+ #include "sched.h"
++#include <trace/hooks/sched.h>
+ #include <linux/wait_bit.h>
+ 
+ void __init_waitqueue_head(struct wait_queue_head *wq_head, const char *name, struct lock_class_key *key)
+@@ -189,10 +190,13 @@
+ void __wake_up_sync_key(struct wait_queue_head *wq_head, unsigned int mode,
+ 			void *key)
+ {
++	int wake_flags = WF_SYNC;
++
+ 	if (unlikely(!wq_head))
+ 		return;
+ 
+-	__wake_up_common_lock(wq_head, mode, 1, WF_SYNC, key);
++	trace_android_vh_set_wake_flags(&wake_flags, &mode);
++	__wake_up_common_lock(wq_head, mode, 1, wake_flags, key);
+ }
+ EXPORT_SYMBOL_GPL(__wake_up_sync_key);
+ 
+--- a/kernel/sched/core.c
++++ b/kernel/sched/core.c
+@@ -9,6 +9,7 @@
+  */
+ #define INSTANTIATE_EXPORTED_MIGRATE_DISABLE
+ #include <linux/sched.h>
++#include <trace/hooks/sched.h>
+ #include <linux/highmem.h>
+ #include <linux/hrtimer_api.h>
+ #include <linux/ktime_api.h>
+@@ -5906,6 +5907,8 @@
+ 		rq->idle_balance = idle_cpu(cpu);
+ 		sched_balance_trigger(rq);
+ 	}
++
++	trace_android_vh_scheduler_tick(rq);
+ }
+ 
+ #ifdef CONFIG_NO_HZ_FULL
+--- a/kernel/sched/topology.c
++++ b/kernel/sched/topology.c
+@@ -7,6 +7,7 @@
+ #include <linux/sched/clock.h>
+ #include <linux/bsearch.h>
+ #include "sched.h"
++#include <trace/hooks/sched.h>
+ 
+ DEFINE_MUTEX(sched_domains_mutex);
+ void sched_domains_mutex_lock(void)
+@@ -3243,6 +3244,7 @@
+ 
+ 	if (rq && sched_debug_verbose)
+ 		pr_info("root domain span: %*pbl\n", cpumask_pr_args(cpu_map));
++	trace_android_vh_build_sched_domains(has_asym);
+ 
+ 	ret = 0;
+ error:
+--- a/kernel/printk/printk.c
++++ b/kernel/printk/printk.c
+@@ -24,6 +24,7 @@
+ #include <linux/tty.h>
+ #include <linux/tty_driver.h>
+ #include <linux/console.h>
++#include <trace/hooks/printk.h>
+ #include <linux/init.h>
+ #include <linux/jiffies.h>
+ #include <linux/nmi.h>
+@@ -2137,6 +2138,12 @@
+ 
+ static inline u32 printk_caller_id(void)
+ {
++	u32 caller_id = 0;
++
++	trace_android_vh_printk_caller_id(&caller_id);
++	if (caller_id)
++		return caller_id;
++
+ 	return in_task() ? task_pid_nr(current) :
+ 		CALLER_ID_MASK + smp_processor_id();
+ }
+@@ -2866,6 +2873,11 @@
+ static int console_cpu_notify(unsigned int cpu)
+ {
+ 	struct console_flush_type ft;
++	int flag = 0;
++
++	trace_android_vh_printk_hotplug(&flag);
++	if (flag)
++		return 0;
+ 
+ 	if (!cpuhp_tasks_frozen) {
+ 		printk_get_console_flush_type(&ft);
+--- a/kernel/time/tick-sched.c
++++ b/kernel/time/tick-sched.c
+@@ -18,6 +18,7 @@
+ #include <linux/nmi.h>
+ #include <linux/profile.h>
+ #include <linux/sched/signal.h>
++#include <trace/hooks/sched.h>
+ #include <linux/sched/clock.h>
+ #include <linux/sched/stat.h>
+ #include <linux/sched/nohz.h>
+@@ -250,8 +251,10 @@
+ 	}
+ 
+ 	/* Check if jiffies need an update */
+-	if (tick_cpu == cpu)
++	if (tick_cpu == cpu) {
+ 		tick_do_update_jiffies64(now);
++		trace_android_vh_jiffies_update(NULL);
++	}
+ 
+ 	/*
+ 	 * If the jiffies update stalled for too long (timekeeper in stop_machine()
+--- a/kernel/time/tick-common.c
++++ b/kernel/time/tick-common.c
+@@ -18,6 +18,7 @@
+ #include <linux/sched.h>
+ #include <linux/module.h>
+ #include <trace/events/power.h>
++#include <trace/hooks/sched.h>
+ 
+ #include <asm/irq_regs.h>
+ 
+@@ -96,6 +97,7 @@
+ 		write_seqcount_end(&jiffies_seq);
+ 		raw_spin_unlock(&jiffies_lock);
+ 		update_wall_time();
++		trace_android_vh_jiffies_update(NULL);
+ 	}
+ 
+ 	update_process_times(user_mode(get_irq_regs()));
+--- a/kernel/time/sched_clock.c
++++ b/kernel/time/sched_clock.c
+@@ -15,6 +15,7 @@
+ #include <linux/syscore_ops.h>
+ #include <linux/hrtimer.h>
+ #include <linux/sched_clock.h>
++#include <trace/hooks/epoch.h>
+ #include <linux/seqlock.h>
+ #include <linux/bitops.h>
+ 
+@@ -292,6 +293,7 @@
+ 	update_sched_clock();
+ 	hrtimer_cancel(&sched_clock_timer);
+ 	rd->read_sched_clock = suspended_sched_clock_read;
++	trace_android_vh_show_suspend_epoch_val(rd->epoch_ns, rd->epoch_cyc);
+ 
+ 	return 0;
+ }
+@@ -308,6 +310,7 @@
+ 	rd->epoch_cyc = cd.actual_read_sched_clock();
+ 	hrtimer_start(&sched_clock_timer, cd.wrap_kt, HRTIMER_MODE_REL_HARD);
+ 	rd->read_sched_clock = cd.actual_read_sched_clock;
++	trace_android_vh_show_resume_epoch_val(rd->epoch_cyc);
+ }
+ 
+ static void sched_clock_syscore_resume(void *data)
+--- a/kernel/bpf/syscall.c
++++ b/kernel/bpf/syscall.c
+@@ -3,6 +3,7 @@
+  */
+ #include <crypto/sha2.h>
+ #include <linux/bpf.h>
++#include <trace/hooks/syscall_check.h>
+ #include <linux/bpf-cgroup.h>
+ #include <linux/bpf_trace.h>
+ #include <linux/bpf_lirc.h>
+@@ -6435,6 +6436,8 @@
+ 	if (copy_from_bpfptr(&attr, uattr, size) != 0)
+ 		return -EFAULT;
+ 
++	trace_android_vh_check_bpf_syscall(cmd, &attr, size);
++
+ 	memset(&attr_common, 0, sizeof(attr_common));
+ 	if (cmd & BPF_COMMON_ATTRS) {
+ 		err = bpf_check_uarg_tail_zero(uattr_common,
+--- a/arch/arm64/kernel/process.c
++++ b/arch/arm64/kernel/process.c
+@@ -62,6 +62,7 @@
+ 
+ #if defined(CONFIG_STACKPROTECTOR) && !defined(CONFIG_STACKPROTECTOR_PER_TASK)
+ #include <linux/stackprotector.h>
++#include <trace/hooks/fpsimd.h>
+ unsigned long __stack_chk_guard __ro_after_init;
+ EXPORT_SYMBOL(__stack_chk_guard);
+ #endif
+@@ -788,6 +789,8 @@
+ 	 */
+ 	mpam_thread_switch(next);
+ 
++	trace_android_vh_is_fpsimd_save(prev, next);
++
+ 	/* the actual thread switch */
+ 	last = cpu_switch_to(prev, next);
+ 
+--- a/drivers/cpuidle/cpuidle.c
++++ b/drivers/cpuidle/cpuidle.c
+@@ -20,6 +20,7 @@
+ #include <linux/cpu.h>
+ #include <linux/cpuidle.h>
+ #include <linux/ktime.h>
++#include <trace/hooks/cpuidle.h>
+ #include <linux/hrtimer.h>
+ #include <linux/module.h>
+ #include <linux/suspend.h>
+@@ -219,14 +220,24 @@
+ 				 int index)
+ {
+ 	int entered_state;
+-
+-	struct cpuidle_state *target_state = &drv->states[index];
+-	bool broadcast = !!(target_state->flags & CPUIDLE_FLAG_TIMER_STOP);
++	struct cpuidle_state *target_state;
++	bool broadcast;
+ 	ktime_t time_start, time_end;
+ 
+ 	instrumentation_begin();
+ 
+ 	/*
++	 * The vendor hook may modify index, which means target_state and
++	 * broadcast must be assigned after the vendor hook.
++	 */
++	trace_android_vh_cpu_idle_enter(&index, dev);
++	if (index < 0)
++		return index;
++
++	target_state = &drv->states[index];
++	broadcast = !!(target_state->flags & CPUIDLE_FLAG_TIMER_STOP);
++
++	/*
+ 	 * Tell the time framework to switch to a broadcast timer because our
+ 	 * local timer will be shut down.  If a local timer is used from another
+ 	 * CPU as a broadcast timer, this call may fail if it is not available.
+@@ -281,6 +292,7 @@
+ 	sched_clock_idle_wakeup_event();
+ 	time_end = ns_to_ktime(local_clock_noinstr());
+ 	trace_cpu_idle(PWR_EVENT_EXIT, dev->cpu);
++	trace_android_vh_cpu_idle_exit(entered_state, dev);
+ 
+ 	/* The cpu is no longer idle or about to enter idle. */
+ 	sched_idle_set_state(NULL);
