@@ -39,6 +39,7 @@ jobs:
             libdw-dev openssl device-tree-compiler python3 zstd rsync gcc-aarch64-linux-gnu ccache xz-utils \
             dwarves
           aarch64-linux-gnu-gcc --version | head -1
+          pahole --version
           nproc
 
       - name: Fetch Linux mainline (v7.4)
@@ -1017,8 +1018,10 @@ jobs:
         run: |
           set -o pipefail
           cd kernel
+          # 固定 pahole -j1：并行 BTF 编码对同名 static 函数/类型顺序不稳定，会导致 Image 哈希漂移
           make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- \
             CC="ccache aarch64-linux-gnu-gcc" HOSTCC="ccache gcc" \
+            PAHOLE_FLAGS="--btf_gen_floats -j1 --skip_encoding_btf_inconsistent_proto --btf_gen_optimized --lang_exclude=rust" \
             Image -j$(nproc) 2>&1 | tee /tmp/build.log | tail -30 || {
             echo "=== build errors ==="
             grep -n -C3 -E 'error:|fatal error:|undefined reference|No such file' /tmp/build.log | head -160
@@ -1058,6 +1061,7 @@ jobs:
           cp vmlinux.symvers Module.symvers
           make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- \
             CC="ccache aarch64-linux-gnu-gcc" HOSTCC="ccache gcc" \
+            PAHOLE_FLAGS="--btf_gen_floats -j1 --skip_encoding_btf_inconsistent_proto --btf_gen_optimized --lang_exclude=rust" \
             M=$PWD/../gki/probe modules
           test -f ../gki/probe/gki_probe.ko
           test -f dipper-dev-signing.pem
