@@ -32,6 +32,7 @@ import os
 import struct
 import subprocess
 import sys
+import tempfile
 
 
 def read_config(path):
@@ -199,8 +200,6 @@ def main():
             cert_der = b""
         check(bool(cert_der) and cert_der in image,
               "Image 内嵌固定签名证书", os.path.basename(args.signing_key))
-        check(bool(cert_der) and cert_der in module,
-              "probe 模块签名携带固定证书", os.path.basename(args.signing_key))
 
     report.append("")
     report.append(f"exported symbols in vmlinux.symvers: {len(exports)}")
@@ -253,6 +252,33 @@ def main():
     check(section_btf, "probe .ko 含 .BTF 段")
     check(".BTF.base" in sections, "probe .ko 含 .BTF.base 段")
     check(signed, "probe .ko 已追加模块签名")
+    if signed and args.signing_key:
+        marker = b"~Module signature appended~\n"
+        trailer = module[-len(marker) - 12:-len(marker)]
+        sig_len = struct.unpack(">I", trailer[8:12])[0]
+        cms_ok = False
+        detail = ""
+        if 0 < sig_len < len(module) - len(marker) - 12:
+            start = len(module) - len(marker) - 12 - sig_len
+            cms_bytes = module[start:start + sig_len]
+            content = module[:start]
+            with tempfile.TemporaryDirectory() as td:
+                cms_path = os.path.join(td, "sig.der")
+                content_path = os.path.join(td, "content.bin")
+                open(cms_path, "wb").write(cms_bytes)
+                open(content_path, "wb").write(content)
+                res = subprocess.run(
+                    ["openssl", "cms", "-verify", "-binary", "-inform", "DER",
+                     "-in", cms_path, "-content", content_path,
+                     "-certfile", args.signing_key, "-noverify",
+                     "-out", os.devnull],
+                    stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
+                    text=True, check=False,
+                )
+                cms_ok = res.returncode == 0
+                detail = res.stderr.strip().splitlines()[-1] if res.stderr.strip() else ""
+        check(cms_ok, "probe CMS 签名使用固定证书验证通过",
+              detail or os.path.basename(args.signing_key))
     report.append(
         f"probe __versions entries: {len(modversions)} "
         f"({', '.join(sorted(modversions))})"
