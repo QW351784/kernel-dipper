@@ -34,6 +34,12 @@
    - `gki/probe/gki_probe.ko`
    - `kernel/vmlinux.symvers`
 
+## r49 探针强化（2027-01-01）
+
+- `gki/probe/gki_probe.c` 显式引用 `__put_task_struct` 与 `utf8_data_table`（`module_layout` 由 modpost 自动加入），探针 `__versions` 从 2 项扩展到 4 项（另含 `_printk`）；`utf8data` 结构体声明与 `fs/unicode/utf8n.h` 同型，GENDWARFKSYMS 生成的 CRC 与 `vmlinux.symvers` 一致。
+- `scripts/check_gki_abi.py` 新增 ELF64 `__versions` 解析（`struct modversion_info`：u64 CRC + 56 字节符号名），要求全部 3 个 GKI base 符号出现在探针 `__versions` 中且 CRC 逐项匹配 `vmlinux.symvers`，并对 `__versions` 全量条目做 CRC 对照；`.BTF` 与 `.BTF.base` 改为强制检查项。
+- CI `53126181520`（`5af6f03`）success：`probe __versions entries: 4 (__put_task_struct, _printk, module_layout, utf8_data_table)`，4 项 CRC 全部匹配，`RESULT: FAILED=0`；GKI base 3/3、19283 导出符号、db845c 96.4% / pixel 95.6% 保持不变。
+
 ## 官方 GKI 参考来源
 
 - 仓库：`aosp-mirror/kernel_common`

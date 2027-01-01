@@ -9,6 +9,12 @@ Xiaomi Mi8 (dipper / SDM845) 的 mainline 7.4 编译仓库。
 
 构建方式：GitHub Actions（`ubuntu-24.04` runner）。产物为 `sdm845-xiaomi-mi8-dipper.dtb`。
 
+## r49：GKI base 探针 __versions 全量 CRC 对齐（2027-01-01）
+
+- 在 r48 方案 A+ 基础上强化 `gki/probe/gki_probe.c` 与 `scripts/check_gki_abi.py`：探针显式引用 `__put_task_struct` 与 `utf8_data_table`（`module_layout` 由 modpost 自动加入），`__versions` 4 项（另含 `_printk`）全部与 `vmlinux.symvers` CRC 一致；脚本解析 ELF64 `__versions` 逐项对照 CRC，并将 `.BTF`/`.BTF.base` 改为强制断言。
+- CI `53126181520`（`5af6f03`）success，约 7 分钟；`check_image` 629 configs / 54 compat / 37 ack/gki strings / 1063 节点 `unmatched=0 failed=0`，Goodix 431 / FPC 429 项通过；GKI 报告 `RESULT: FAILED=0`，探针 `__versions` 4/4 CRC 匹配；Image 111,794,688 字节（SHA-256 `505ae81c428bf8551eb25da64ccd577f2c06a1c824c685b6557203e6218676a2`），两份 DTB 仍与 r44–r48 字节一致。
+- 交付：`Mi8-7.4.0-MI8-7400-r49-AnyKernel3.zip` 79,291,220 字节（SHA-256 `ed7e26c5f596e75c3f0b06b8622f3be520c5d2c1afccf263795749ae55361209`）；`Mi8-r49-GKI-ABI-artifacts.zip` 428,026 字节（SHA-256 `b44b0f241df98a90d054408db76c5dd2f0f6f8aa211bcd68338ddca27074be81`，非刷机包）。仍是 Linux 7.4 主线自建 KMI，非官方 Android GKI/KMI 认证。
+
 ## 方案 A+：保持 mainline 7.4 的 GKI-style 模块 ABI（r48，2027-01-01）
 
 - **路线调整**：不回退到 `android17-6.18`，继续以 Linux 7.4 mainline 为基线，保留 r43–r47 全部 ACK/GKI 特性、驱动、DTS 与 620 项配置；新增 GKI 模块 ABI 基础设施，详见 `gki/README.md`。
