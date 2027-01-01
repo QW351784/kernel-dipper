@@ -9,6 +9,8 @@ the 7.4 kernel keeps its mainline base while providing the GKI-style pieces:
     __put_task_struct, utf8_data_table) are exported and visible in Image
   * MODULE_SIG + SHA-256 signed external probe module
   * module BTF / vermagic / __versions information in the probe .ko
+  * probe __versions contains all GKI base symbols and every CRC matches
+    vmlinux.symvers (module_layout, __put_task_struct, utf8_data_table)
 
 The official db845c/pixel symbol lists are used as informational KMI name
 coverage references. Their CRCs/type graphs belong to android17-6.18 and are
@@ -27,6 +29,7 @@ Usage:
 """
 import argparse
 import os
+import struct
 import subprocess
 import sys
 
@@ -80,6 +83,47 @@ def readelf_sections(module):
         return ""
 
 
+def parse_elf_sections(path):
+    """Return {section_name: bytes} for a little-endian ELF64 module."""
+    data = open(path, "rb").read()
+    if len(data) < 64 or data[:4] != b"\x7fELF" or data[4] != 2 or data[5] != 1:
+        return {}
+    e_shoff = struct.unpack_from("<Q", data, 0x28)[0]
+    e_shentsize, e_shnum, e_shstrndx = struct.unpack_from("<HHH", data, 0x3a)
+    if not e_shoff or not e_shnum or e_shstrndx >= e_shnum:
+        return {}
+    headers = []
+    for i in range(e_shnum):
+        off = e_shoff + i * e_shentsize
+        if off + 64 > len(data):
+            return {}
+        fields = struct.unpack_from("<IIQQQQIIQQ", data, off)
+        headers.append(fields)
+    str_off, str_size = headers[e_shstrndx][4], headers[e_shstrndx][5]
+    shstr = data[str_off:str_off + str_size]
+    sections = {}
+    for fields in headers:
+        name_idx, _type, _flags, _addr, sh_offset, sh_size = fields[:6]
+        end = shstr.find(b"\0", name_idx)
+        if end < 0:
+            continue
+        name = shstr[name_idx:end].decode("ascii", "replace")
+        sections[name] = data[sh_offset:sh_offset + sh_size]
+    return sections
+
+
+def parse_modversions(section):
+    """Parse struct modversion_info entries (u64 crc + char name[56])."""
+    versions = {}
+    ent = struct.Struct("<Q56s")
+    for off in range(0, len(section) - ent.size + 1, ent.size):
+        crc, raw = ent.unpack_from(section, off)
+        name = raw.split(b"\0", 1)[0].decode("ascii", "replace")
+        if name and crc:
+            versions[name] = crc
+    return versions
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--config", required=True)
@@ -99,6 +143,8 @@ def main():
     image = open(args.image, "rb").read()
     module = open(args.module, "rb").read()
     sections = readelf_sections(args.module)
+    elf_sections = parse_elf_sections(args.module)
+    modversions = parse_modversions(elf_sections.get("__versions", b""))
 
     failed = 0
     report = []
@@ -177,19 +223,34 @@ def main():
     report.append("")
     # Probe module checks
     section_versions = "__versions" in sections
-    section_btf = ".BTF" in sections or ".BTF.base" in sections
+    section_btf = ".BTF" in sections
     section_modinfo = ".modinfo" in sections
     signed = b"~Module signature appended~\n" in module[-2048:]
     check(section_versions, "probe .ko 含 __versions 段")
     check(b"modversions" in module, "probe .ko vermagic 含 modversions")
-    check(b"module_layout" in module, "probe .ko 含 module_layout 版本依赖")
     check(b"-MI8-7400" in module, "probe .ko vermagic 含 -MI8-7400")
     check(section_modinfo, "probe .ko 含 .modinfo 段")
+    check(section_btf, "probe .ko 含 .BTF 段")
+    check(".BTF.base" in sections, "probe .ko 含 .BTF.base 段")
     check(signed, "probe .ko 已追加模块签名")
     report.append(
-        f"probe BTF section: {'yes' if section_btf else 'no'} "
-        f"(CONFIG_DEBUG_INFO_BTF_MODULES={cfg.get('DEBUG_INFO_BTF_MODULES', 'unset')})"
+        f"probe __versions entries: {len(modversions)} "
+        f"({', '.join(sorted(modversions))})"
     )
+    for sym in base_syms:
+        got = modversions.get(sym)
+        want = exports.get(sym)
+        check(got is not None and want is not None and got == want,
+              f"probe __versions CRC 对齐 GKI base: {sym}",
+              f"module={hex(got) if got is not None else 'missing'} "
+              f"symvers={hex(want) if want is not None else 'missing'}")
+    for name, crc in sorted(modversions.items()):
+        want = exports.get(name)
+        if want is not None:
+            check(crc == want, f"probe __versions 全量 CRC 匹配: {name}",
+                  f"module={hex(crc)} symvers={hex(want)}")
+        else:
+            check(False, f"probe __versions 符号在 vmlinux.symvers 中缺失: {name}")
 
     if args.kmi_out:
         with open(args.kmi_out, "w") as f:
