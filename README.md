@@ -9,6 +9,17 @@ Xiaomi Mi8 (dipper / SDM845) 的 mainline 7.4 编译仓库。
 
 构建方式：GitHub Actions（`ubuntu-24.04` runner）。产物为 `sdm845-xiaomi-mi8-dipper.dtb`。
 
+## 方案 A+：保持 mainline 7.4 的 GKI-style 模块 ABI（r48，2027-01-01）
+
+- **路线调整**：不回退到 `android17-6.18`，继续以 Linux 7.4 mainline 为基线，保留 r43–r47 全部 ACK/GKI 特性、驱动、DTS 与 620 项配置；新增 GKI 模块 ABI 基础设施，详见 `gki/README.md`。
+- **一次性补齐配置（620→629 项强制配置）**：`MODULES`、`MODULE_UNLOAD`、`MODVERSIONS`、`GENDWARFKSYMS`、`MODULE_SIG`、`MODULE_SIG_ALL`、`MODULE_SIG_SHA256`、`DEBUG_INFO_BTF_MODULES`、`MODULE_ALLOW_BTF_MISMATCH`；CI 增加 `libdw-dev`（gendwarfksyms）与 `openssl`。
+- **GKI base 符号面**：采用官方 `android17-6.18` 的 `gki/aarch64/symbols/base`（参考提交 `1afe39edbe66c201d26f23f2e3396583238f6842`），校验 `module_layout`（CRC `0x7ce54ba9`）、`__put_task_struct`（`0x99e56f12`）、`utf8_data_table`（`0x6dc8de98`）均导出且 Image 可见，**3/3 通过**；`vmlinux.symvers` 共 **19283** 个导出符号。
+- **外部探针模块**：新增 `gki/probe/` 与 `scripts/check_gki_abi.py`；CI 先 `modules_prepare` 生成 `scripts/module.lds`，再以本构建树编译 `gki_probe.ko` 并签名，校验 `.ko` 含 `__versions`、`module_layout` 版本依赖、`modversions` vermagic、`-MI8-7400`、`.modinfo`、模块签名与 `.BTF` 段均通过。
+- **官方参考覆盖率（仅名称对齐，非二进制兼容）**：`db845c` 2021/2096（96.4%），`pixel` 2037/2130（95.6%）；CRC/类型图仍属于 7.4 自建 KMI，不能据此声称官方 KMI 认证。
+- **校验**：首轮 CI `53114559254` 因未先 `modules_prepare` 缺 `scripts/module.lds` 在探针链接失败，补步骤后 CI `53118283069`（`62559b9`）success；`check_image` 输出 `required=629 configs, 54 compat strings, 37 ack/gki strings, 1063 dtb nodes, unmatched=0, failed=0`，Goodix 431 / FPC 429 项通过；Image `111,794,688` 字节（SHA-256 `36ea49db184d561303147ae18894e43a3d64ea7c87d01b38abe61b78b9174473`），两份 DTB 仍各 `132,441` 字节且哈希与 r44–r47 一致。
+- **交付**：`Mi8-7.4.0-MI8-7400-r48-AnyKernel3.zip` `79,292,725` 字节（SHA-256 `c1cdf37e1f0c304a601f415b1c233b784718bf3cf5647c8d3bbde589473db620`），双 `Image.gz-dtb*` 各 `38,678,995` 字节并已校验尾段 DTB；`Mi8-r48-GKI-ABI-artifacts.zip` 为 GKI ABI 参考产物（非刷机包）。仍非官方 Android GKI 认证镜像。
+- **范围限制**：7.4 mainline 无 `CONFIG_MODULE_SCMVERSION` 与 `MODULE_SIG_SHA1`，未回移；小米 8 驱动仍以内建 Image 为主，vendor 模块外置与真机 `insmod` 测试留待后续。
+
 ## 接入最后一个 vh hook：genpd allow_domain_state（50/50 vh，r47，2026-12-31）
 
 - 新增 `patches/0022-pmdomain-wire-android-vh-allow-domain-state.patch`（1 个文件，1 个 hook 调用点）：在 `drivers/pmdomain/governor.c` 的 `__default_power_down_ok()` 起始处按 ACK `android17-6.18` 原语义接入 `android_vh_allow_domain_state(genpd, state, &allow)`，hook 将 `allow` 置为 false 时直接拒绝该 genpd 状态并让 governor 继续向更浅状态回退；include `<trace/hooks/pm_domain.h>`。
