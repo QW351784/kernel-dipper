@@ -56,4 +56,4 @@ module_exit(gki_probe_exit);
 
 MODULE_LICENSE("GPL");
 MODULE_DESCRIPTION("Xiaomi Mi 8 7.4 GKI-style module ABI probe");
-MODULE_VERSION("r49");
+MODULE_VERSION("r50");
