@@ -1044,6 +1044,10 @@ jobs:
           set -euo pipefail
           cd kernel
           test -s vmlinux.symvers
+          make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- \
+            CC="ccache aarch64-linux-gnu-gcc" HOSTCC="ccache gcc" \
+            modules_prepare
+          test -f scripts/module.lds
           cp vmlinux.symvers Module.symvers
           make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- \
             CC="ccache aarch64-linux-gnu-gcc" HOSTCC="ccache gcc" \
