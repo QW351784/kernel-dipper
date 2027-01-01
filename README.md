@@ -9,6 +9,14 @@ Xiaomi Mi8 (dipper / SDM845) 的 mainline 7.4 编译仓库。
 
 构建方式：GitHub Actions（`ubuntu-24.04` runner）。产物为 `sdm845-xiaomi-mi8-dipper.dtb`。
 
+## r50：可复现构建 + 固定开发签名密钥 / CMS 验签（2027-01-01）
+
+- **可复现构建**：固定 `KBUILD_BUILD_USER=dipper-builder`、`KBUILD_BUILD_HOST=kernel-dipper`、`KBUILD_BUILD_VERSION=1`、`KBUILD_BUILD_TIMESTAMP="2027-01-01 00:00:00 UTC"`，消除 UTS version 字符串中的 runner 主机名/时间戳漂移；启用 `CONFIG_MODULE_SIG_KEY="dipper-dev-signing.pem"`，改用仓库内固定公开开发签名密钥 `gki/keys/dipper-dev-signing.pem`（RSA 2048 自签，CN=`Mi8 Dipper public reproducible-build key`，证书 SHA-256 指纹 `1F:B9:C5:24:45:C3:2A:A5:34:E4:5E:56:3C:DA:E4:B1:A2:BB:75:AF:07:A2:22:C7:BE:8B:B1:3E:7A:3D:9F:2D`，说明见 `gki/keys/README.md`），避免每次 runner 随机生成签名密钥；在 Build Image 与 GKI 探针构建中固定 `PAHOLE_FLAGS` 的 `-j1`，消除 pahole 并行 BTF 编码对同名 static 函数/类型排序的非确定性。
+- **验证强化**：`scripts/check_gki_abi.py` 新增 `--signing-key`，强制检查 `CONFIG_MODULE_SIG_KEY` 为固定值、Image 含 `dipper-builder@kernel-dipper` 与固定 UTS 时间戳、Image 内嵌固定证书 DER；探针 `.ko` 从签名尾段提取 detached CMS DER，用固定证书做 `openssl cms -verify` 真实验签（`CMS Verification successful`）。
+- **可复现性实测**：同一最终提交 `9981677` 的两次 CI（`53139747308` / `53140484261`）success，全部产物逐字节一致：`Image_out` 111,794,688 字节（SHA-256 `c38ad500e7b9c49e7b1662d14b6424187832a96f44bfbdd8010700acdb60097f`）、两份 DTB 仍为 `1d9adff9…` / `afb9c37b…`、`gki_probe.ko` 312,422 字节（SHA-256 `cb43e34b245d393098364f36694b01e4c2bdd058429333aed5b61470df482e5f`）、`vmlinux.symvers`、`gki-abi-report.txt`、`kmi-symbols.txt` 全部一致。此前 r50 首跑（`0d0a625`）因探针签名证书断言失败、修复后（`3305eea`）两次构建因 `pahole -j` 并行 BTF 编码差异导致 Image 哈希不同，均已定位并修复。可复现性结论仅限当前 `ubuntu-24.04` runner 与工具链版本，runner 镜像/工具链升级后哈希可能变化。
+- **校验与交付**：`check_image` 629 configs / 54 compat / 37 ack/gki strings / 1063 节点 `unmatched=0 failed=0`，Goodix 431 / FPC 429 项通过；GKI 报告 `RESULT: FAILED=0`（base 3/3、19283 导出符号、db845c 96.4%、pixel 95.6%、探针 `__versions` 4 项 CRC 全匹配、`.BTF`/`.BTF.base`、固定证书 CMS 验签全部通过）。`Mi8-7.4.0-MI8-7400-r50-AnyKernel3.zip` 79,078,184 字节（SHA-256 `302d3f8c9c9b07a668d178ccb0bd954ef2d139ef6159549e3422d481fca961dd`），双 `Image.gz-dtb*` 各 38,570,380 字节并已校验 gzip 负载等于 Image、尾段 DTB 逐字节一致；`Mi8-r50-GKI-ABI-artifacts.zip` 428,594 字节（SHA-256 `e1ff5a615582f7808fa95006beba60fc43b5a7a216ce59054920169efd17fbcb`，非刷机包）。
+- **安全边界**：`gki/keys/dipper-dev-signing.pem` 是公开非机密开发/测试密钥，且当前 `CONFIG_MODULE_SIG_FORCE` 未开启，不提供防篡改/来源认证；将来启用 `MODULE_SIG_FORCE` 或正式发布需换仓库外/Secret 私钥重新构建。仍是 Linux 7.4 主线自建 KMI，非官方 Android GKI/KMI 认证。
+
 ## r49：GKI base 探针 __versions 全量 CRC 对齐（2027-01-01）
 
 - 在 r48 方案 A+ 基础上强化 `gki/probe/gki_probe.c` 与 `scripts/check_gki_abi.py`：探针显式引用 `__put_task_struct` 与 `utf8_data_table`（`module_layout` 由 modpost 自动加入），`__versions` 4 项（另含 `_printk`）全部与 `vmlinux.symvers` CRC 一致；脚本解析 ELF64 `__versions` 逐项对照 CRC，并将 `.BTF`/`.BTF.base` 改为强制断言。
