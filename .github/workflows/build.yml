@@ -18,6 +18,11 @@ env:
   MR_DIFF: https://gitlab.com/sdm845-mainline/linux/-/merge_requests/102.diff
   DEVICE_DTB: qcom/sdm845-xiaomi-mi8-dipper.dtb
   DEVICE_DTB_FPC: qcom/sdm845-xiaomi-mi8-dipper-fpc.dtb
+  # 可复现构建：固定 UTS 版本串与构建时间戳，避免 runner 主机名/时间写入 Image
+  KBUILD_BUILD_USER: dipper-builder
+  KBUILD_BUILD_HOST: kernel-dipper
+  KBUILD_BUILD_VERSION: "1"
+  KBUILD_BUILD_TIMESTAMP: "2027-01-01 00:00:00 UTC"
 
 jobs:
   build:
@@ -279,6 +284,7 @@ jobs:
       - name: Configure kernel
         run: |
           cd kernel
+          cp -v ../gki/keys/dipper-dev-signing.pem dipper-dev-signing.pem
           make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- defconfig
           ./scripts/config --file .config \
             --enable MODULES \
@@ -965,6 +971,7 @@ jobs:
             --enable HID_STEAM \
             --enable HID_WACOM \
             --enable HID_WIIMOTE \
+            --set-str MODULE_SIG_KEY "dipper-dev-signing.pem" \
             --set-str LOCALVERSION "-MI8-7400"
           make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- olddefconfig
           echo "=== r44 配置硬性检查 ==="
@@ -1053,9 +1060,9 @@ jobs:
             CC="ccache aarch64-linux-gnu-gcc" HOSTCC="ccache gcc" \
             M=$PWD/../gki/probe modules
           test -f ../gki/probe/gki_probe.ko
-          test -f certs/signing_key.pem
+          test -f dipper-dev-signing.pem
           test -f certs/signing_key.x509
-          scripts/sign-file sha256 certs/signing_key.pem certs/signing_key.x509 ../gki/probe/gki_probe.ko
+          scripts/sign-file sha256 dipper-dev-signing.pem certs/signing_key.x509 ../gki/probe/gki_probe.ko
           ls -la ../gki/probe/gki_probe.ko vmlinux.symvers
 
       - name: Collect artifacts
@@ -1064,7 +1071,10 @@ jobs:
           cp arch/arm64/boot/Image ../Image_out
           cp arch/arm64/boot/dts/qcom/sdm845-xiaomi-mi8-dipper.dtb ../mi8-dipper.dtb
           cp arch/arm64/boot/dts/qcom/sdm845-xiaomi-mi8-dipper-fpc.dtb ../mi8-dipper-fpc.dtb
-          ls -la ../Image_out ../mi8-dipper.dtb ../mi8-dipper-fpc.dtb
+          cd ..
+          sha256sum Image_out mi8-dipper.dtb mi8-dipper-fpc.dtb > SHA256SUMS
+          ls -la Image_out mi8-dipper.dtb mi8-dipper-fpc.dtb SHA256SUMS
+          cat SHA256SUMS
 
       - name: Upload Image + DTB
         uses: actions/upload-artifact@v4
@@ -1074,6 +1084,7 @@ jobs:
             Image_out
             mi8-dipper.dtb
             mi8-dipper-fpc.dtb
+            SHA256SUMS
           retention-days: 30
 
       - name: Verify artifacts
@@ -1109,6 +1120,7 @@ jobs:
             --base gki/android17-6.18/aarch64/symbols/base \
             --db845c gki/android17-6.18/aarch64/symbols/db845c \
             --pixel gki/android17-6.18/aarch64/symbols/pixel \
+            --signing-key gki/keys/dipper-dev-signing.pem \
             --report gki-abi-report.txt \
             --kmi-out kmi-symbols.txt
 

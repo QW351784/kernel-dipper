@@ -133,6 +133,7 @@ def main():
     ap.add_argument("--base", required=True)
     ap.add_argument("--db845c", default="")
     ap.add_argument("--pixel", default="")
+    ap.add_argument("--signing-key", default="")
     ap.add_argument("--report", required=True)
     ap.add_argument("--kmi-out", default="")
     args = ap.parse_args()
@@ -181,6 +182,25 @@ def main():
 
     localver = cfg.get("LOCALVERSION", "").strip('"')
     check("MI8-7400" in localver, "CONFIG_LOCALVERSION 含 MI8-7400", localver)
+    sig_key = cfg.get("MODULE_SIG_KEY", "").strip('"')
+    check(sig_key == "dipper-dev-signing.pem",
+          "CONFIG_MODULE_SIG_KEY 使用固定可复现开发密钥", sig_key)
+    check(b"dipper-builder@kernel-dipper" in image,
+          "Image 含固定构建用户/主机串 dipper-builder@kernel-dipper")
+    check(b"2027-01-01 00:00:00 UTC" in image,
+          "Image 含固定 UTS 构建时间戳 2027-01-01 00:00:00 UTC")
+    if args.signing_key:
+        try:
+            cert_der = subprocess.check_output(
+                ["openssl", "x509", "-in", args.signing_key, "-outform", "DER"],
+                stderr=subprocess.DEVNULL,
+            )
+        except (OSError, subprocess.CalledProcessError):
+            cert_der = b""
+        check(bool(cert_der) and cert_der in image,
+              "Image 内嵌固定签名证书", os.path.basename(args.signing_key))
+        check(bool(cert_der) and cert_der in module,
+              "probe 模块签名携带固定证书", os.path.basename(args.signing_key))
 
     report.append("")
     report.append(f"exported symbols in vmlinux.symvers: {len(exports)}")
