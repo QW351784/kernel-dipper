@@ -252,6 +252,10 @@ REQUIRED_CONFIGS = [
     "HID_STEAM",
     "HID_WACOM",
     "HID_WIIMOTE",
+    # r48: GKI-style module ABI 基础设施
+    "MODULES", "MODULE_UNLOAD", "MODVERSIONS", "GENDWARFKSYMS",
+    "MODULE_SIG", "MODULE_SIG_ALL", "MODULE_SIG_SHA256",
+    "DEBUG_INFO_BTF_MODULES", "MODULE_ALLOW_BTF_MISMATCH",
 ]
 
 # Image 二进制里必须存在的 ACK/GKI 特性符号/类名（来自内核 kallsyms/字符串表）。
@@ -290,6 +294,9 @@ REQUIRED_IMAGE_STRINGS = [
     "android_vh_wq_lockup_pool",
     "android_vh_sysrq_crash",
     "android_vh_allow_domain_state",
+    "module_layout",
+    "__put_task_struct",
+    "utf8_data_table",
 ]
 
 # Image 二进制里必须能直接找到的驱动 compatible 字符串。
